@@ -1,0 +1,427 @@
+//! What the person can do. The app calls these, one for each thing somebody can press.
+
+use crate::{Engine, Error, Result, no, room::Room, runner::{Job, finish}};
+use harnex_core::{Agent, Answer, Canvas, Change, ChangeSet, ChangeState, File, Fact, Mood, Reply, Rights, Said, Step, Task, YOU, now};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::Arc,
+};
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewProject {
+    pub name: Option<String>,
+    pub path: String,
+    #[serde(default)]
+    pub about: String,
+    #[serde(default)]
+    pub agents: Vec<NewAgent>,
+    #[serde(default)]
+    pub canvas: Canvas,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewAgent {
+    /// The app chooses it, so that wires can lead to it at once.
+    pub id: String,
+    pub name: String,
+    pub app: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub may: Rights,
+    pub rules: Option<String>,
+    pub most: Option<u32>,
+    #[serde(default)]
+    pub options: BTreeMap<String, String>,
+}
+
+impl NewAgent {
+    pub(crate) fn into_agent(self, engine: &crate::Engine) -> Agent {
+        // It becomes the name of a folder and of a branch.
+        let id: String = self.id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(60).collect();
+        let id = id.trim_start_matches('-');
+        Agent { id: if id.is_empty() || id == YOU { format!("a{}", crate::new_key(5)) } else { id.into() }, runs_on: engine.name_of(&self.app), name: self.name, title: None, icon: if self.icon.is_empty() { harnex_agents::harness(&self.app).map_or("cpu", |app| app.icon).into() } else { self.icon }, app: self.app, color: self.color, may: self.may, held: false, rules: self.rules, most: self.most, options: self.options, session: None }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct NewTask {
+    pub title: String,
+    pub owner: Option<String>,
+    pub note: Option<String>,
+    pub first: bool,
+    pub steps: Vec<Step>,
+    pub files: Vec<i64>,
+}
+
+pub struct NewFile {
+    pub name: String,
+    pub bytes: Vec<u8>,
+    pub note: String,
+}
+
+/// What becomes of a change.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+pub enum Decision {
+    /// Keeps all of it but the parts that are named.
+    Keep {
+        #[serde(default)]
+        undo: HashSet<String>,
+    },
+    /// Sends it back with a word on what is wrong. The agent goes on from there.
+    Back { text: String },
+    /// Throws it away.
+    Drop,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ShownChange {
+    #[serde(flatten)]
+    pub change: ChangeSet,
+    pub files: Vec<harnex_work::Changed>,
+}
+
+impl Room {
+    // The project ------------------------------------------------------------------------
+
+    pub fn pause(&self, paused: bool) -> Result<()> {
+        {
+            let mut state = self.state();
+            state.project.paused = paused;
+            self.engine.store.save_project(&state.project)?;
+            self.emit(Change::Project(state.project.clone()));
+            if paused {
+                state.runners.values().for_each(|runner| runner.stop());
+            }
+        }
+        self.stir();
+        Ok(())
+    }
+
+    pub fn save_canvas(&self, canvas: Canvas) -> Result<()> {
+        let mut state = self.state();
+        if state.canvas != canvas {
+            self.engine.store.save_canvas(&self.id, &canvas)?;
+            state.canvas = canvas.clone();
+            self.emit(Change::Canvas(canvas));
+        }
+        Ok(())
+    }
+
+    // Agents -----------------------------------------------------------------------------
+
+    pub fn add_agent(&self, new: NewAgent) -> Result<Agent> {
+        let agent = new.into_agent(&self.engine);
+        self.engine.prepare(&agent.app);
+        let mut state = self.state();
+        if state.agent(&agent.id).is_some() {
+            return no("There is one with this name for itself already");
+        }
+        self.engine.store.save_agent(&self.id, &agent)?;
+        state.agents.push(agent.clone());
+        self.emit(Change::Agent(agent.clone()));
+        self.emit(Change::Mood { id: agent.id.clone(), mood: Mood::Idle });
+        Ok(agent)
+    }
+
+    /// Changes what is given and leaves the rest.
+    pub fn edit_agent(&self, id: &str, edit: &serde_json::Value) -> Result<Agent> {
+        let before = self.agent(id)?;
+        let mut whole = serde_json::to_value(&before).map_err(harnex_store::Error::from)?;
+        for key in ["name", "title", "color", "icon", "may", "rules", "most", "held", "options", "app"] {
+            if let Some(value) = edit.get(key) {
+                whole[key] = value.clone();
+            }
+        }
+        let moves = edit.get("app").is_some_and(|app| *app != before.app.as_str());
+        if moves {
+            let app = edit["app"].as_str().unwrap_or_default();
+            if app != harnex_agents::DEMO && self.engine.known(app).is_err() {
+                return no("Harnex does not know that program");
+            }
+            // The other program knows nothing of what was said, and calls its models something else.
+            whole["runsOn"] = self.engine.name_of(app).into();
+            whole["icon"] = harnex_agents::harness(app).map_or("cpu", |app| app.icon).into();
+            whole["options"] = edit.get("options").cloned().unwrap_or_else(|| serde_json::json!({}));
+            self.engine.prepare(app);
+        }
+        let new: Agent = serde_json::from_value(whole).map_err(|why| Error::No(format!("That does not fit: {why}")))?;
+        if new.name.trim().is_empty() {
+            return no("It needs a name");
+        }
+        let agent = self.change_agent(id, |agent| *agent = Agent { session: agent.session.clone().filter(|_| !moves), ..new })?;
+        // Taking a right away takes back what was once allowed for good, or it would mean nothing.
+        if before.may != agent.may {
+            self.engine.store.forbid_again(id)?;
+        }
+        if agent.held && !before.held {
+            if let Some(runner) = self.state().runners.get(id) {
+                runner.stop();
+            }
+        } else if before.held && !agent.held {
+            self.mood(id, Mood::Idle);
+        }
+        // Its instructions and its mode were set when it started, so it starts again with the new ones.
+        if (&before.rules, &before.name, before.may, &before.app, &before.options) != (&agent.rules, &agent.name, agent.may, &agent.app, &agent.options)
+            && let Some(runner) = self.state().runners.get(id) {
+                runner.refresh();
+            }
+        self.stir();
+        Ok(agent)
+    }
+
+    /// Ends what it is doing right now. It then waits for the next message.
+    pub fn interrupt(&self, id: &str) -> Result<()> {
+        self.agent(id)?;
+        if let Some(runner) = self.state().runners.get(id) {
+            runner.interrupt();
+        }
+        Ok(())
+    }
+
+    /// Gives one agent what another one has changed so far, on top of what it has itself.
+    pub async fn bring(&self, from: &str, to: &str) -> Result<Vec<String>> {
+        let (giver, taker) = (self.agent(from)?, self.agent(to)?);
+        self.work.prepare(to).await?;
+        let files = self.work.bring(from, to).await?;
+        if files.is_empty() {
+            return no(format!("{} has changed nothing that {} does not have", giver.name, taker.name));
+        }
+        self.talk(from, to, Said::Note { text: format!("{} got what {} changed: {}", taker.name, giver.name, files.join(", ")) })?;
+        Ok(files)
+    }
+
+    pub async fn drop_agent(&self, id: &str) -> Result<()> {
+        let runner = {
+            let mut state = self.state();
+            let at = state.agents.iter().position(|agent| agent.id == id).ok_or(Error::Missing("That agent"))?;
+            self.engine.store.drop_agent(id)?;
+            state.agents.remove(at);
+            state.moods.remove(id);
+            state.words.remove(id);
+            state.plans.remove(id);
+            state.helpers.retain(|helper| helper.agent != id);
+            state.waiting.retain(|(who, _)| who != id);
+            for task in state.tasks.iter_mut().filter(|task| task.open() && task.owner.as_deref() == Some(id)) {
+                task.owner = None;
+                self.engine.store.save_task(&self.id, task)?;
+                self.emit(Change::Task(task.clone()));
+            }
+            state.runners.remove(id)
+        };
+        self.drop_asks(id);
+        if let Some(runner) = runner {
+            runner.end().await;
+        }
+        self.engine.close_tab(id).await;
+        self.work.forget(id).await?;
+        self.emit(Change::AgentGone(id.into()));
+        Ok(())
+    }
+
+    // Talk and tasks ------------------------------------------------------------------------
+
+    pub fn tell(self: &Arc<Self>, to: &str, text: &str, files: Vec<i64>) -> Result<()> {
+        let text = text.trim();
+        let agent = self.agent(to)?;
+        if text.is_empty() && files.is_empty() {
+            return no("There is nothing in it");
+        }
+        // Whoever is written to may go on, and its conversation is called what it began with.
+        let title = agent.title.is_none().then(|| crate::runner::short(text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default(), 60)).filter(|title| !title.is_empty());
+        if title.is_some() || agent.held {
+            self.change_agent(to, |agent| {
+                agent.held = false;
+                agent.title = title.or_else(|| agent.title.take());
+            })?;
+            self.stir();
+        }
+        if !text.is_empty() {
+            self.talk(YOU, to, Said::Say { text: text.into(), typing: false })?;
+        }
+        for file in &files {
+            self.hand_file(*file, YOU, to, "")?;
+        }
+        self.queue(to, Job { files, ..Job::words(YOU, if text.is_empty() { "Look at this.".into() } else { text.into() }) });
+        Ok(())
+    }
+
+    pub fn answer(self: &Arc<Self>, ask: i64, reply: Reply) -> Result<()> {
+        let answer = self.state().asks.remove(&ask).ok_or(Error::Missing("That question"))?;
+        let talk = self.engine.store.talk(&self.id, 1000)?.into_iter().find(|talk| talk.id == ask);
+        if let Some(mut talk) = talk {
+            if let Said::Ask { answer, reply: words, .. } = &mut talk.what {
+                *answer = Some(if reply == Reply::No { Answer::No } else { Answer::Yes });
+                if let Reply::Words(said) = &reply {
+                    *words = Some(said.clone());
+                }
+            }
+            self.save_talk(&mut talk)?;
+        }
+        let _ = answer.send(reply);
+        Ok(())
+    }
+
+    pub fn new_task(self: &Arc<Self>, new: NewTask) -> Result<Task> {
+        let title = new.title.trim();
+        if title.is_empty() {
+            return no("It needs a title");
+        }
+        let task = self.add_task(Task { id: 0, title: title.chars().take(200).collect(), owner: None, done: 0.0, trail: vec![], end: None, first: new.first, note: new.note, steps: new.steps, result: None, parent: None, files: new.files })?;
+        match new.owner {
+            Some(owner) => self.give(task.id, &owner),
+            None => Ok(task),
+        }
+    }
+
+    /// Gives a task to somebody, or takes it from one and gives it to another.
+    pub fn give(self: &Arc<Self>, id: i64, to: &str) -> Result<Task> {
+        self.agent(to)?;
+        let before = self.task(id)?;
+        if before.owner.as_deref() == Some(to) && before.open() {
+            return Ok(before);
+        }
+        self.take(&before);
+        let task = self.change_task(id, |task| task.give(YOU, to, now()))?;
+        self.talk(YOU, to, Said::Hand { task: id, title: task.title.clone(), there: true })?;
+        for file in &task.files {
+            self.hand_file(*file, YOU, to, "")?;
+        }
+        self.queue(to, Job::task(YOU, id, String::new(), 0));
+        Ok(task)
+    }
+
+    /// Stops whoever is on it right now.
+    fn take(&self, task: &Task) {
+        let state = self.state();
+        if let Some(owner) = task.owner.as_ref().filter(|owner| state.turns.get(*owner).is_some_and(|turn| turn.task == Some(task.id)))
+            && let Some(runner) = state.runners.get(owner) {
+                runner.stop();
+            }
+    }
+
+    pub fn edit_task(self: &Arc<Self>, id: i64, edit: &serde_json::Value) -> Result<Task> {
+        let before = self.task(id)?;
+        if edit.get("owner").is_some_and(serde_json::Value::is_null) {
+            self.take(&before);
+        }
+        self.change_task(id, |task| {
+            if let Some(title) = edit["title"].as_str().filter(|title| !title.trim().is_empty()) { task.title = title.into(); }
+            if let Some(note) = edit["note"].as_str() { task.note = Some(note.into()); }
+            if let Some(first) = edit["first"].as_bool() { task.first = first; }
+            if let Ok(steps) = serde_json::from_value::<Vec<Step>>(edit["steps"].clone()) { task.steps = steps; }
+            if edit.get("owner").is_some_and(serde_json::Value::is_null) { task.owner = None; }
+        })
+    }
+
+    pub fn finish_task(self: &Arc<Self>, id: i64) -> Result<Task> {
+        let task = self.task(id)?;
+        self.take(&task);
+        finish(self, id, task.owner.as_deref().unwrap_or(YOU), String::new(), vec![], 0)
+    }
+
+    pub fn drop_task(&self, id: i64) -> Result<()> {
+        let task = self.task(id)?;
+        self.take(&task);
+        let mut state = self.state();
+        self.engine.store.drop_task(id)?;
+        state.tasks.retain(|task| task.id != id);
+        self.emit(Change::TaskGone(id));
+        Ok(())
+    }
+
+    // Files --------------------------------------------------------------------------------
+
+    pub fn add_file(&self, new: NewFile) -> Result<File> {
+        self.keep_file(YOU, &new.name, &new.bytes, &new.note, None)
+    }
+
+    /// The person gives something from the shelf to an agent.
+    pub fn give_file(self: &Arc<Self>, id: i64, to: &str, text: &str) -> Result<()> {
+        self.file(id)?;
+        self.tell(to, text, vec![id])
+    }
+
+    pub fn drop_file(&self, id: i64) -> Result<()> {
+        let mut state = self.state();
+        self.engine.store.drop_file(id)?;
+        state.files.retain(|file| file.id != id);
+        self.emit(Change::FileGone(id));
+        Ok(())
+    }
+
+    pub fn write_fact(&self, key: &str, text: &str) -> Result<()> {
+        self.save_fact(YOU, key, text)
+    }
+
+    pub fn facts(&self) -> Result<Vec<Fact>> {
+        Ok(self.engine.store.facts(&self.id)?)
+    }
+
+    // Changes ------------------------------------------------------------------------------
+
+    pub async fn changes(&self) -> Result<Vec<ShownChange>> {
+        let mut shown = vec![];
+        for change in self.engine.store.changes(&self.id)?.into_iter().rev().take(40) {
+            let files = if change.state == ChangeState::Kept { vec![] } else { self.work.parts(&change.base, &change.head).await.unwrap_or_default() };
+            shown.push(ShownChange { change, files });
+        }
+        Ok(shown)
+    }
+
+    pub async fn decide_change(self: &Arc<Self>, id: i64, decision: Decision) -> Result<Vec<String>> {
+        let mut change = self.engine.store.changes(&self.id)?.into_iter().find(|change| change.id == id).ok_or(Error::Missing("That change"))?;
+        if change.state == ChangeState::Kept {
+            return no("That was decided already");
+        }
+        let mut written = vec![];
+        match decision {
+            Decision::Keep { undo } => {
+                written = self.work.keep(&change.by, &change.base, &change.head, &undo).await?;
+                change.state = ChangeState::Kept;
+            }
+            Decision::Drop => {
+                let busy = self.state().turns.contains_key(&change.by);
+                if busy {
+                    return no("It is working in there right now. Pause it first.");
+                }
+                self.work.throw_away(&change.by).await?;
+                change.state = ChangeState::Kept;
+            }
+            Decision::Back { text } => {
+                // Its next turn adds to the same change and opens it again.
+                self.tell(&change.by, &format!("About \"{}\": {text}", change.title), vec![])?;
+                change.state = ChangeState::Back;
+            }
+        }
+        self.engine.store.save_change(&self.id, &mut change)?;
+        self.emit(Change::Changes);
+        Ok(written)
+    }
+
+    // Usage --------------------------------------------------------------------------------
+
+    /// Tokens of each agent, in even steps up to a time.
+    pub fn usage(&self, every: i64, steps: usize, until: Option<i64>) -> Result<BTreeMap<String, Vec<u64>>> {
+        let from = until.unwrap_or_else(now) - every.max(1) * steps as i64;
+        Ok(self.engine.store.usage(&self.id, from, every.max(1), steps)?)
+    }
+}
+
+impl Engine {
+    /// How far the person's clock is from Greenwich, in milliseconds.
+    pub(crate) fn zone(&self) -> i64 {
+        self.store.setting::<i64>("zone").ok().flatten().unwrap_or(0) * 60_000
+    }
+
+    pub(crate) fn stop_at_limit(&self) -> bool {
+        self.store.setting::<bool>("stopAtLimit").ok().flatten().unwrap_or(true)
+    }
+}

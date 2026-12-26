@@ -1,0 +1,28 @@
+[package]
+name = "harnex-engine"
+description = "Runs the projects: who works on what, who may do what, and what goes from one to another."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+harnex-core.workspace = true
+harnex-store.workspace = true
+harnex-agents.workspace = true
+harnex-browser.workspace = true
+harnex-work.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

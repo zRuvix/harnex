@@ -1,0 +1,15 @@
+[package]
+name = "harnex-core"
+description = "What Harnex is made of: agents, tasks, messages and the rules between them. Reads no files and opens no connections."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

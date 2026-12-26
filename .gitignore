@@ -1,0 +1,8 @@
+node_modules/
+target/
+dist/
+dist-sample/
+desktop/gen/
+.env
+.DS_Store
+*.log

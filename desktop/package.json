@@ -1,0 +1,15 @@
+{
+  "name": "harnex-desktop",
+  "version": "0.2.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Builds the installers of Harnex",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icons": "tauri icon icons/icon.svg"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

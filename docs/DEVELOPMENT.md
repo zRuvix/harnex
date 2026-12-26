@@ -1,0 +1,38 @@
+# Working on it
+
+```sh
+npm run check   # types, and clippy without warnings
+npm test        # every test of the backend
+```
+
+The tests start real programs: the demo agent, Git, and a browser when one is there. Set `HARNEX_BROWSER` to the browser's program if it is not found by itself.
+
+## The app without building it each time
+
+```sh
+HARNEX_DEV_ORIGIN=http://localhost:5173 cargo run --manifest-path backend/Cargo.toml -p harnex-server -- --port 4870 --no-open
+npm --prefix frontend run dev
+```
+
+Harnex then shows an address with a key. Open `http://localhost:5173/api/?key=<that key>` once, and the app at `http://localhost:5173` is signed in.
+
+Without a backend, the same page shows the sample. `npm --prefix frontend run sample` packs that into one HTML file.
+
+## Another agent
+
+1. Add it to `KNOWN` in `backend/crates/agents/src/catalog.rs`: its program, how it is started, and how people get it.
+2. If it can make pictures, set `draws`. They have to arrive as image content in a tool call, or as a file it names.
+3. `harnex doctor` should now show it.
+
+## Another tool for all agents
+
+Add it to `list` and `call` in `backend/crates/engine/src/tools.rs`. The text of a tool is what an agent knows about it, so say when to use it and what comes back.
+
+## Settings
+
+| Variable | |
+| --- | --- |
+| `HARNEX_DATA` | where Harnex keeps its data |
+| `HARNEX_BROWSER` | the browser to use |
+| `HARNEX_LOG` | `info` or `debug` shows more |
+| `HARNEX_DEMO_PACE` | how long the demo agent waits between steps, in milliseconds |

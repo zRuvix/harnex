@@ -1,0 +1,4 @@
+# The tests start the demo agent from the built program, and without its pauses for people.
+[env]
+HARNEX_DEMO_AGENT = { value = "target/debug/harnex", relative = true }
+HARNEX_DEMO_PACE = "5"

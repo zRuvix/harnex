@@ -1,0 +1,36 @@
+[package]
+name = "harnex-server"
+description = "Harnex as a program: the app's API, the tools for agents, and the app itself."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "harnex"
+path = "src/main.rs"
+
+[dependencies]
+harnex-agents.workspace = true
+harnex-browser.workspace = true
+harnex-core.workspace = true
+harnex-engine.workspace = true
+harnex-store.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+rust-embed.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+futures-util.workspace = true
+tempfile.workspace = true
+tokio-tungstenite.workspace = true
+
+[lints]
+workspace = true

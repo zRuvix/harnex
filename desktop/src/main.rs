@@ -1,0 +1,115 @@
+//! Harnex in a window of its own.
+//!
+//! The server runs inside this program and the window shows it, so there is one thing to start
+//! and one to close. The window gets nothing the browser would not get, but for its own keys:
+//! Harnex's page may move, minimize, maximize and close it. No page can call into the system.
+
+// No console window beside it on Windows.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use harnex_core::{Change, Said};
+use harnex_server::{Options, Running, data_folder, start};
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, RunEvent, Theme, UserAttentionType, WebviewUrl, WebviewWindowBuilder, ipc::CapabilityBuilder, window::Color};
+
+/// A Mac keeps the three lights people know. Everywhere else the page draws the keys.
+const OWN_KEYS: bool = !cfg!(target_os = "macos");
+
+/// Filled while Harnex runs, and taken when it ends.
+struct Harnex(Mutex<Option<Running>>);
+
+fn main() -> anyhow::Result<()> {
+    // Harnex starts this program again for its demo agent and for agents that need a bridge.
+    match std::env::args().nth(1).as_deref() {
+        Some("demo-agent") => return Ok(tokio::runtime::Runtime::new()?.block_on(harnex_agents::demo::run())),
+        Some("mcp-bridge") => return Ok(tokio::runtime::Runtime::new()?.block_on(harnex_agents::bridge::run())),
+        _ => {}
+    }
+    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_env("HARNEX_LOG").unwrap_or_else(|_| "warn".into())).with_writer(std::io::stderr).init();
+
+    let app = tauri::Builder::default()
+        // Whoever starts it twice gets the window that is there.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .setup(|app| {
+            let options = Options { data: data_folder(), port: 0, program: std::env::current_exe()?, browser_window: false };
+            let running = match tauri::async_runtime::block_on(start(options)) {
+                Ok(running) => running,
+                Err(why) => return Ok(sorry(app.handle(), &why.to_string())?),
+            };
+            let home = running.address().parse::<tauri::Url>()?;
+            let port = running.port;
+            if OWN_KEYS {
+                let may = ["minimize", "toggle-maximize", "internal-toggle-maximize", "is-maximized", "close", "start-dragging"];
+                let keys = CapabilityBuilder::new("window-keys").local(false).remote(format!("http://127.0.0.1:{port}")).window("main");
+                app.add_capability(may.iter().fold(keys, |keys, one| keys.permission(format!("core:window:allow-{one}"))))?;
+            }
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(home))
+                .title("Harnex")
+                .inner_size(1440.0, 900.0)
+                .min_inner_size(760.0, 560.0)
+                .center()
+                .theme(Some(Theme::Dark))
+                .background_color(Color(0, 0, 0, 255))
+                // Files that are dropped on the window go to the page.
+                .disable_drag_drop_handler()
+                // The page draws the bar and its keys. It has to know that it should.
+                .decorations(!OWN_KEYS)
+                .initialization_script(format!("window.harnexWindow = {OWN_KEYS}"))
+                // The window shows Harnex and nothing else.
+                .on_navigation(move |url| url.scheme() == "blob" || (url.host_str() == Some("127.0.0.1") && url.port() == Some(port)))
+                .build()?;
+            call_when_asked(app.handle().clone(), &running);
+            app.manage(Harnex(Mutex::new(Some(running))));
+            Ok(())
+        })
+        .build(tauri::generate_context!())?;
+
+    app.run(|app, event| {
+        if let RunEvent::Exit = event {
+            // Agents are programs of their own. They end with the window.
+            let running = app.try_state::<Harnex>().and_then(|harnex| harnex.0.lock().ok()?.take());
+            if let Some(running) = running {
+                tauri::async_runtime::block_on(running.end());
+            }
+        }
+    });
+    Ok(())
+}
+
+/// There is no console behind a window, so what went wrong stands in the window.
+fn sorry(app: &AppHandle, why: &str) -> anyhow::Result<()> {
+    let why: String = why.chars().flat_map(|c| if matches!(c, '<' | '&') { format!("&#{};", c as u32).chars().collect::<Vec<_>>() } else { vec![c] }).collect();
+    let mut page = tauri::Url::parse("data:text/html,")?;
+    page.set_path(&format!("text/html;charset=utf-8,<title>Harnex</title><body style='display:grid;place-content:center;height:100vh;margin:0;background:black;color:white;font:16px system-ui;text-align:center'><h1>Harnex did not start</h1><p style='max-width:460px;color:darkgray'>{why}</p>"));
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::External(page)).title("Harnex").inner_size(720.0, 420.0).center().theme(Some(Theme::Dark)).background_color(Color(0, 0, 0, 255)).build()?;
+    Ok(())
+}
+
+fn show(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// An agent waits for an answer while the person looks at something else: the taskbar says so.
+fn call_when_asked(app: AppHandle, running: &Running) {
+    let mut events = running.engine.events();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(event) => {
+                    let Change::Talk(talk) = &event.change else { continue };
+                    let waits = matches!(&talk.what, Said::Ask { answer: None, reply: None, .. });
+                    let window = app.get_webview_window("main");
+                    if let Some(window) = window.filter(|window| waits && !window.is_focused().unwrap_or(true)) {
+                        let _ = window.request_user_attention(Some(UserAttentionType::Informational));
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(_) => return,
+            }
+        }
+    });
+}

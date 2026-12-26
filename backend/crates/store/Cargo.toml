@@ -1,0 +1,24 @@
+[package]
+name = "harnex-store"
+description = "Keeps everything: a SQLite file for what happened, and a shelf for the files agents share."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+harnex-core.workspace = true
+imagesize.workspace = true
+mime_guess.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

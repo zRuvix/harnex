@@ -1,0 +1,19 @@
+[package]
+name = "harnex-work"
+description = "Gives each agent its own copy of the project, and turns what it changed into parts to keep or undo."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

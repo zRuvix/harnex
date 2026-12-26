@@ -1,0 +1,35 @@
+name: Installers
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: desktop }
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - run: npm run setup
+      - run: npm run installer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harnex-${{ matrix.os }}
+          path: |
+            desktop/target/release/bundle/**/*.exe
+            desktop/target/release/bundle/**/*.msi
+            desktop/target/release/bundle/**/*.dmg
+            desktop/target/release/bundle/**/*.deb
+            desktop/target/release/bundle/**/*.rpm
+            desktop/target/release/bundle/**/*.AppImage

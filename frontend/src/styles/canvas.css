@@ -1,0 +1,76 @@
+.canvas { position: absolute; inset: 0; overflow: clip; background: var(--ground); touch-action: none; cursor: default; }
+.canvas[data-tool='hand'], .canvas[data-space] { cursor: grab; }
+.canvas[data-panning], .canvas[data-panning] * { cursor: grabbing !important; }
+.canvas[data-wire] { cursor: pointer; }
+.ground { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.above { pointer-events: none; }
+.world { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; }
+.box { position: absolute; border-radius: 6px; background: rgb(255 255 255 / .13); pointer-events: none; }
+
+.node { position: absolute; top: 0; left: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 17px 16px; border-radius: calc(17px * var(--k)); background: var(--card); contain: layout style; }
+.node[data-hidden] { visibility: hidden; }
+/* What is picked gets a white edge. It is the only edge there is. */
+.node[data-picked='true'] { outline: 2px solid #fff; outline-offset: 0; }
+.node[data-over='true'] { background: #303030; }
+.node > header { display: flex; align-items: center; gap: 9px; min-height: 24px; }
+.node-name { display: grid; flex: 1; min-width: 0; } .node header b { overflow: hidden; font-size: 16px; font-weight: 650; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; } .node header small { overflow: hidden; color: var(--soft); font-size: 13px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.node-mood { color: var(--soft); font-size: 13.5px; white-space: nowrap; }
+.node-mood[data-state='ask'] { padding: 2px 9px 3px; border-radius: calc(7px * var(--k)); color: #000; font-weight: 650; background: var(--c); }
+.naming { flex: 1; min-width: 0; width: 0; height: 24px; margin: 0 -6px; padding: 0 6px; border-radius: calc(5px * var(--k)); font-weight: 650; font-size: 16px; background: var(--black); user-select: text; }
+.screen { display: block; }
+.node-text { display: flex; flex-direction: column; justify-content: flex-end; gap: 1px; overflow: hidden; }
+.node-text code { overflow: hidden; color: #808080; font: 12.5px/20px 'Geist Mono Variable', monospace; text-overflow: ellipsis; white-space: nowrap; }
+.node-text code[data-new='true'] { color: #d0d0d0; }
+.node-words { font-weight: 550; line-height: 1.4; }
+.node-ask { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 13px 13px; border-radius: calc(12px * var(--k)); background: var(--in); }
+.node-ask p { width: 100%; }
+
+/* How far a task is fills the row it stands in. */
+.row { position: relative; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 7px 12px 8px; overflow: clip; border-radius: calc(10px * var(--k)); font-size: 14px; background: var(--in); cursor: grab; }
+.row + .row { margin-top: -4px; }
+.row span { position: relative; z-index: 1; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row b { position: relative; z-index: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
+.row > i { position: absolute; bottom: 0; left: 0; width: 100%; height: 3px; transform-origin: 0 0; background: var(--c); corner-shape: round; }
+.row:hover { background: var(--over); }
+.row[data-done='true'] { color: var(--soft); background: none; cursor: default; padding-inline: 2px; min-height: 24px; }
+
+.you-line { color: var(--soft); font-size: 14px; white-space: nowrap; }
+.node[data-kind='task'] { gap: 2px; padding: 13px 16px; }
+.node[data-kind='task'] .you-line { color: #8c8c8c; }
+.node[data-kind='note'] { padding: 14px 16px; background: #ffe27a; color: #000; }
+.node[data-kind='note'][data-picked='true'] { outline-offset: 3px; }
+.node textarea { display: block; width: 100%; padding: 0; resize: none; font-size: 15.5px; line-height: 1.4; user-select: text; color-scheme: light; cursor: text; }
+.node textarea::placeholder { color: #6b5a14; opacity: 1; }
+
+/* A file that lies there */
+.node[data-kind='file'] { gap: 8px; padding: 7px 7px 11px; cursor: grab; } .file-in { display: grid; place-items: center; height: 122px; overflow: clip; border-radius: calc(12px * var(--k)); color: #6a6a6a; background: #0a0a0a; } .file-in img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; } .file-in code { width: 100%; height: 100%; padding: 10px 12px; overflow: clip; color: #9d9d9d; font: 10.5px/15px 'Geist Mono Variable', monospace; white-space: pre-wrap; overflow-wrap: anywhere; } .file-name { padding: 0 8px; overflow: hidden; font-size: 14px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+
+/* It uses the browser: the same glow as around its page */
+.node[data-browses='true']::before { content: ''; position: absolute; z-index: -1; inset: 0; border-radius: inherit; box-shadow: 0 0 0 2px var(--c), 0 0 34px 2px var(--c); animation: breathe 2.4s ease-in-out infinite; pointer-events: none; } .node[data-browses='true'] { contain: layout; }
+@keyframes breathe { 0%, 100% { opacity: .85; } 50% { opacity: .3; } }
+.node-page { display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 0 12px; border-radius: calc(10px * var(--k)); font-size: 14px; text-align: left; background: var(--in); } .node-page > .icon { color: var(--c); } .node-page span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .node-page b { font-weight: 600; } .node-page:hover { background: var(--over); }
+.node-helpers { margin: 0; padding: 0; list-style: none; } .node-helpers .helper { min-height: 38px; } .helper-more { color: var(--soft); font-size: 13.5px; }
+
+/* Pull a wire out of any side. */
+.port { position: absolute; z-index: 2; display: none; width: 28px; height: 28px; margin: -14px; cursor: crosshair; }
+.port::after { content: ''; position: absolute; inset: 7px; border-radius: 7px; background: #fff; }
+.port:hover::after { inset: 4px; }
+.port[data-port='left'] { top: 50%; left: 0; } .port[data-port='right'] { top: 50%; left: 100%; } .port[data-port='top'] { top: 0; left: 50%; } .port[data-port='bottom'] { top: 100%; left: 50%; }
+.canvas:not([data-tool='hand']) .node:is(:hover, [data-picked='true']) > .port { display: block; }
+.size { position: absolute; right: 0; bottom: 0; width: 24px; height: 24px; cursor: nwse-resize; }
+.size::after { content: ''; position: absolute; right: 9px; bottom: 9px; width: 4px; height: 4px; border-radius: 2px; color: #7a7a7a; background: currentColor; box-shadow: -7px 0 currentColor, 0 -7px currentColor; opacity: 0; }
+.node:is(:hover, [data-picked='true']) > .size::after { opacity: 1; }
+.node[data-kind='note'] .size::after { color: #7a6614; }
+.canvas[data-tool='hand'] .node, .canvas[data-space] .node { cursor: inherit; }
+
+/* From far away only the name is left, and it is large. */
+.far { display: none; }
+.world[data-far] .node > :not(.far, .port) { visibility: hidden; }
+.world[data-far] .far { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; align-content: center; gap: 4px 14px; padding: 6px; overflow: hidden; }
+.far b { overflow: hidden; font-size: 34px; font-weight: 700; line-height: 1.1; letter-spacing: -.02em; text-align: center; text-overflow: ellipsis; }
+.node[data-kind='task'] .far b { font-size: 24px; }
+.node[data-folded='true'] .far .icon { width: 30px; }
+
+.carry { position: fixed; z-index: 40; display: flex; align-items: center; gap: 8px; max-width: 260px; height: 38px; padding: 0 14px; border-radius: calc(11px * var(--k)); overflow: hidden; color: #000; font-weight: 600; font-size: 14px; white-space: nowrap; background: #fff; translate: 10px 8px; pointer-events: none; }
+
+@media (pointer: coarse) { .port { width: 40px; height: 40px; margin: -20px; } .port::after { inset: 12px; } .size { width: 40px; height: 40px; } }

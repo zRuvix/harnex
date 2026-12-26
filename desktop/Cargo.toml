@@ -1,0 +1,32 @@
+[package]
+name = "harnex-desktop"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.92"
+description = "Harnex in a window of its own"
+license = "MIT"
+publish = false
+
+# A workspace of its own: the backend can be built and tested without a window system.
+[workspace]
+
+[[bin]]
+name = "harnex-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+harnex-agents = { path = "../backend/crates/agents" }
+harnex-core = { path = "../backend/crates/core" }
+harnex-server = { path = "../backend/crates/server" }
+anyhow = "1"
+tauri = { version = "2", features = ["webview-data-url"] }
+tauri-plugin-single-instance = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+lto = "thin"
+strip = true

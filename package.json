@@ -1,0 +1,16 @@
+{
+  "name": "harnex",
+  "version": "0.2.0",
+  "private": true,
+  "license": "MIT",
+  "description": "AI agents that work together on your projects, on your own computer",
+  "scripts": {
+    "setup": "npm --prefix frontend ci && npm --prefix desktop ci",
+    "app": "npm --prefix frontend run build",
+    "start": "npm run app && cargo run --release --manifest-path backend/Cargo.toml -p harnex-server",
+    "desktop": "npm --prefix desktop run dev",
+    "installer": "npm --prefix desktop run build",
+    "check": "npm --prefix frontend run check && cd backend && cargo clippy --all-targets -- -D warnings",
+    "test": "cd backend && cargo test"
+  }
+}
