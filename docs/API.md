@@ -9,7 +9,7 @@ All of it is under `/api`, on this computer only. The app sends a cookie that it
 | `GET /hello` | version, agents it knows, whether there is a browser, and all projects |
 | `GET /folders?path=` | folders in a folder, to choose a project |
 | `GET /folders/near` | projects it finds on this computer, the last used first |
-| `PUT /settings` | `zone` in minutes from Greenwich, `stopAtLimit`, `mainApp`, `atOnce`, `browserWindow`, `folded` (projects whose chats are put away in the list), `tell` with `outside`, `ask`, `done`, `change` |
+| `PUT /settings` | `zone` in minutes from Greenwich, `stopAtLimit`, `mainApp`, `atOnce`, `browserWindow`, `folded` (projects whose chats are put away in the list), `sizes` (how wide the side panels are and how high the terminals, by name), `tell` with `outside`, `ask`, `done`, `change` |
 | `GET /harnesses` | the programs with their settings, the providers it knows, the shared one, and `endpoints`. Keys are never in it |
 | `PUT /harnesses/{app}` | any of `program`, `args`, `env`, `knobs`, `options`, `helpers`, `shared`, `off`. While it is `off` nothing starts it, and its agents keep what they have to do |
 | `POST /harnesses/{app}/look` | asks it for its version and who is signed in, and looks whether there is a newer one |
@@ -24,6 +24,11 @@ All of it is under `/api`, on this computer only. The app sends a cookie that it
 | `GET /terminals` | all that are open, and the shells of this computer |
 | `POST /terminals` | `project`, `agent` for the copy it works in, `shell`, `cols`, `rows` |
 | `DELETE /terminals/{id}` | closes it, with everything that runs in it |
+| `GET /servers` | the servers of the person |
+| `POST /servers` | adds one: `host`, and when needed `name`, `user`, `port`, `key` (a file), `folder`. Answers with all of them |
+| `PUT /servers/{id}`, `DELETE /servers/{id}` | changes it or takes it out, and answers with all of them |
+| `POST /servers/check` | looks whether one lets Harnex in: `ok`, `system`, `cores`, `has`, or `why` and `fix` (`know` or `key`) |
+| `POST /servers/{id}/terminal` | a terminal on it. With `{"key": true}` it puts your key there |
 | `PUT /provider` | `id`, `model`, `key`, and for one of your own `name` and `doors`. `null` takes it out |
 | `POST /endpoints` | `name`, `format` (`chat`, `responses`, `anthropic`, `google`), `url`, `key`, and `models` with `id`, `name`, `context`, `output`. Adds one for HarneX Agent and gives back all of them, each with `hasKey` instead of its key |
 | `PUT /endpoints/{id}` | the same. Without a `key` it keeps the one it has, unless `url` or `format` is another |
@@ -40,7 +45,7 @@ All of it is under `/api`, on this computer only. The app sends a cookie that it
 | `DELETE /` | takes it off the list. The folder stays |
 | `POST /pause` | `paused` |
 | `PUT /canvas` | `nodes`, `wires` |
-| `POST /agents` | `id`, `name`, `app`, and optionally `title`, `rules`, `may`, `options`, `most`, `icon`, `color` |
+| `POST /agents` | `id`, `name`, `app`, and optionally `title`, `rules`, `may`, `options`, `most`, `icon`, `color`, `server` (its id), `race` (the same word for all that try the same) |
 | `PATCH /agents/{id}`, `DELETE /agents/{id}` | any of these, and `held` to pause it |
 | `POST /agents/{id}/stop` | ends what it is doing |
 | `POST /agents/{id}/warm` | starts its program now, because the person is about to write to it |
@@ -51,7 +56,8 @@ All of it is under `/api`, on this computer only. The app sends a cookie that it
 | `POST /tell` | `to`, `text`, `files` |
 | `POST /asks/{id}` | `"yes"`, `"always"`, `"no"` or `{"words": "…"}` |
 | `GET /changes` | what waits for a review, with its lines |
-| `POST /changes/{id}` | `{"do":"keep","undo":["part"]}`, `{"do":"back","text":"…"}` or `{"do":"drop"}`. For one that was kept `{"do":"undo"}`, and `{"do":"again"}` to put it back in |
+| `POST /changes/{id}` | `{"do":"keep","undo":["part"]}` (with `"best": true` what others in the same race have open is dropped), `{"do":"back","text":"…"}` or `{"do":"drop"}`. For one that was kept `{"do":"undo"}`, and `{"do":"again"}` to put it back in |
+| `POST /changes/{id}/look` | `app` and `options`: that program reads it. `looking` says that it does, `look` what it thought |
 | `GET /changes/{id}` | the lines of a change that was kept or undone, to read them again |
 | `GET /tree` | `{"files":[{"path","size"}],"more"}`: every file of the project, without what tools install or build. `more` when there are over 20 000 |
 | `GET /tree/file?path=&by=` | one of these files. With `by` the one in the copy of that agent comes first. Pictures, films and sounds come as what they are and answer to `Range`, everything else as plain text or bytes |

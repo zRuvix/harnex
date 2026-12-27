@@ -46,6 +46,7 @@ Harnex gives every agent a set of tools over MCP, so that the same ones work for
 | `share_file`, `files`, `look_at_file` | pictures and files |
 | `remember`, `recall` | facts for the whole team |
 | `ask_person` | a question to you |
+| `server_run`, `server_get`, `server_open` | its server, only for those that have one |
 | `browser_…` | pages |
 | `helper` | splitting work, for programs that have no helpers themselves |
 
@@ -60,6 +61,18 @@ When an agent makes a picture (Codex does), it arrives inside the protocol. Harn
 No agent works in your folder. `work` keeps a Git store of its own, outside the project, and gives every agent a full copy. After each turn the difference between that copy and the last thing you saw becomes one change to review. What you keep is merged into your folder with a three-way merge. If you edited the same lines meanwhile, Harnex says so and writes nothing. What each file was before and after stays in the store, so keeping can be undone later the same way: with a merge that leaves alone what came after it, or not at all. The project's own `.git` is only written to when you press **Commit**, and only the files you chose get in. `work/src/ship.rs` does that with your own `git`, so your name, your hooks and your sign-in count as always. A push is never forced. Pull requests go through `gh`.
 
 `node_modules` and `.venv` are linked and not copied. Files named `.env` are left out.
+
+A race is a word that several agents have in common (`race` in `core/src/model.rs`). They get the same task and no wires, so none sees what another one does. When you keep the change of one, what the others have open is dropped, and all of them are ordinary chats again.
+
+A second look (`engine/src/look.rs`) starts the program you choose for one question, without the right to change anything. It gets the difference and may read the copy. Its answer stays with the change until the agent changes something again.
+
+## Servers
+
+An agent with a server still works in its copy here. That is why every program can use one, whatever it knows about SSH, and why reviews stay the same. `engine/src/ssh.rs` starts the `ssh` of this computer, so your keys, your settings and your agent for keys count.
+
+One connection does everything a command needs. What is different since last time goes first, as a `tar` through its input. Harnex keeps a list of what is there, with a stamp that is also on the server. When the stamps differ, because somebody cleaned up there, everything goes again. Then the command runs in a group of its own, and ends when the connection does. Files made there only come back when the agent asks for them. `.env` files, keys and what Git ignores do not go there.
+
+`server_open` leads a port of this computer to one of the server, and only programs on this computer reach it.
 
 ## Browser
 

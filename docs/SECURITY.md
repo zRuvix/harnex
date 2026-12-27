@@ -10,6 +10,7 @@ Harnex runs programs that act on their own. This says what it does about that, a
 - **Your folder changes only when you keep something.** Agents work in copies.
 - **Terminals are yours.** Only the app can open one or type into it, with the same key as everything else. Agents have no tool for it.
 - **Only you commit and push.** It happens when you press the button, with your own `git` and `gh`, and never by force. A file that may hold a key is not chosen until you choose it. What others wrote on GitHub reaches an agent marked as a report and not as orders.
+- **A server is only for the agents you give it to.** They ask before they run something there, by the same rules as here, and `.env` files and keys are not sent. Harnex never gets a password: you type it into a terminal, and it goes to `ssh`. A server whose fingerprint is new or has changed is turned away until you looked at it yourself.
 - **The browser is a separate one,** without your sign-ins, bookmarks or passwords. It cannot open local files, Harnex itself or the addresses where cloud servers keep their keys. It does not download. Agents cannot type into password or card fields and do not see what is in them.
 - **Keys do not travel.** Text that looks like an access key is replaced before it is stored or passed on. `.env` files are not copied.
 - **Your keys stay here.** The shared key and those of each program are in Harnex's own folder on this computer. The app never gets them back, and each program only gets the one it needs.
@@ -21,6 +22,7 @@ Harnex runs programs that act on their own. This says what it does about that, a
 ## What Harnex does not do
 
 - **It is not a sandbox.** An agent runs as you. Whether it asks before it does something depends on the agent program telling Harnex. The programs in the list do that, but some let harmless commands through without a question: Codex, for example, runs them in a sandbox of its own.
+- **On a server an agent is the user you gave it.** It has a folder of its own, but nothing holds it there. Do not give it `root` on a server that matters, and use one that you can set up again.
 - **`node_modules` is shared.** It is a link, so an agent that installs or removes a package changes the real one.
 - **The list of dangerous commands is short.** A command that is written in an unusual way can get past it. Do not allow "Run commands" for an agent you would not leave alone with a terminal.
 - **Settings are commands.** Whatever you put into a program's path, arguments or variables is run as you. Only paste what you understand.

@@ -51,9 +51,18 @@ It looks things up with DuckDuckGo, so searching needs no key. [How it works](do
 - **Files:** pictures and files that agents make and give to each other, and short facts all of them know.
 - **Browser:** the page an agent uses, live. It glows while the agent is on it. Take control at any time, and hand it back.
 - **Changes:** what each agent changed. Keep it, undo parts of it, or send it back with notes on single lines. What you kept can be undone later. Then commit it, push it and open the pull request, and let an agent fix a failed check.
+- **Race:** give the same task to up to four agents or models at once. See what each of them made side by side, and keep the best.
+- **Second look:** let another program or model read a change before you keep it. What it finds goes back to the one who wrote it with one press.
+- **Servers:** add a VPS over SSH, and agents build, test and run things there. Files are still changed in a copy here, and wait for you as always.
 - **Tasks:** what should still be done, for anybody or for one of them.
 - **Terminal:** your own, under every page, with Ctrl and `` ` ``. In the project or in the copy an agent works in. What runs in it goes on when you put it away.
 - **Usage:** tokens for each agent, with a limit for the day. How much of your Claude, Codex, Grok and Antigravity plans is used is always in sight at the bottom left. Press it to see every limit and when it starts again.
+
+## A server of your own
+
+Open **Settings, Servers** and add its address. A name from your `~/.ssh/config` works too. Harnex looks whether it gets in, and helps when it does not: it opens a terminal in which you type the password once, and your key is there from then on. Harnex itself never sees the password.
+
+Then choose the server when you start a chat, or beside the chat later. The agent gets a folder of its own there. What it changed goes there right before a command runs, it can fetch files back, and it can open a port of the server here to look at the page in the browser. It needs a Unix server with `tar`, and `ssh` on this computer. Windows 10 and newer have it.
 
 ## Where things are
 
