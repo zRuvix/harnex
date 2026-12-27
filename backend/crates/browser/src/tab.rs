@@ -17,6 +17,8 @@ use tokio::{sync::{broadcast, mpsc, watch}, time::Instant};
 use url::Url;
 
 const SCRIPT: &str = include_str!("page.js");
+/// Goes into every page before anything of its own, see there.
+const FENCE: &str = include_str!("fence.js");
 const AURA: &str = include_str!("aura.js");
 /// A page counts as at rest when nothing in it changed for this long.
 const STILL: u64 = 45;
@@ -29,12 +31,20 @@ const PERSON: Duration = Duration::from_secs(40);
 /// How much of a page an agent reads at once, in letters.
 const MOST_TEXT: usize = 14_000;
 const LOAD: Duration = Duration::from_secs(25);
+/// A key is held this long at most, and a drag has this many steps.
+const MOST_HOLD: Duration = Duration::from_secs(5);
+const DRAG: u32 = 14;
 pub const WIDTH: u32 = 1280;
 pub const HEIGHT: u32 = 800;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct TabInfo {
+    /// The agent and a number, like `ann:2`.
+    pub id: String,
+    pub number: u32,
     pub owner: String,
+    /// Of the tabs its agent has, this is the one it uses.
+    pub front: bool,
     pub url: String,
     pub title: String,
     pub loading: bool,
@@ -68,12 +78,28 @@ pub struct Frame {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum Input {
-    Move { x: f64, y: f64 },
-    Down { x: f64, y: f64 },
-    Up { x: f64, y: f64 },
+    /// `held` are the buttons that are down, the way a page counts them.
+    Move { x: f64, y: f64, #[serde(default)] held: u8 },
+    Down { x: f64, y: f64, #[serde(default)] button: u8, #[serde(default = "one")] count: u8 },
+    Up { x: f64, y: f64, #[serde(default)] button: u8, #[serde(default = "one")] count: u8 },
     Wheel { x: f64, y: f64, dx: f64, dy: f64 },
     Text { text: String },
     Key { key: String },
+    /// A key goes down and stays there until it comes up. Games need that.
+    Held { key: String, down: bool },
+}
+fn one() -> u8 {
+    1
+}
+
+/// What an agent does with the mouse where names do not help: on maps, drawings and in games.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hand {
+    Move,
+    Click,
+    Double,
+    Right,
+    Drag,
 }
 
 struct State {
@@ -119,14 +145,14 @@ pub struct Tab {
 }
 
 impl Tab {
-    pub(crate) async fn open(wire: Wire, owner: &str, options: &Options, changed: mpsc::UnboundedSender<()>) -> Result<Self> {
+    pub(crate) async fn open(wire: Wire, owner: &str, number: u32, options: &Options, changed: mpsc::UnboundedSender<()>) -> Result<Self> {
         let made = wire.ask("", "Target.createTarget", json!({ "url": "about:blank", "newWindow": true, "width": WIDTH, "height": HEIGHT })).await?;
         let target = made["targetId"].as_str().unwrap_or_default().to_string();
         let attached = wire.ask("", "Target.attachToTarget", json!({ "targetId": target, "flatten": true })).await?;
         let session = attached["sessionId"].as_str().unwrap_or_default().to_string();
         let events = wire.listen(&session);
         let state = Arc::new(State {
-            info: Mutex::new(TabInfo { owner: owner.into(), url: "about:blank".into(), ..TabInfo::default() }),
+            info: Mutex::new(TabInfo { id: format!("{owner}:{number}"), number, owner: owner.into(), url: "about:blank".into(), ..TabInfo::default() }),
             world: Mutex::default(),
             closed: AtomicBool::default(),
             watchers: AtomicUsize::default(),
@@ -146,6 +172,8 @@ impl Tab {
             ("Page.enable", json!({})),
             ("Network.enable", json!({})),
             ("Runtime.enable", json!({})),
+            ("Page.addScriptToEvaluateOnNewDocument", json!({ "source": FENCE, "runImmediately": true })),
+            ("Target.setAutoAttach", frames()),
             ("Page.setLifecycleEventsEnabled", json!({ "enabled": true })),
             ("Emulation.setFocusEmulationEnabled", json!({ "enabled": true })),
             ("Emulation.setDeviceMetricsOverride", json!({ "width": WIDTH, "height": HEIGHT, "deviceScaleFactor": 1, "mobile": false })),
@@ -171,6 +199,14 @@ impl Tab {
 
     pub fn info(&self) -> TabInfo {
         self.state.info.lock().unwrap().clone()
+    }
+
+    pub fn is_of(&self, owner: &str) -> bool {
+        self.state.info.lock().unwrap().owner == owner
+    }
+
+    pub fn is_called(&self, id: &str) -> bool {
+        self.state.info.lock().unwrap().id == id
     }
 
     pub fn is_closed(&self) -> bool {
@@ -412,8 +448,54 @@ impl Tab {
         self.does("press", Some((x, y)));
         let since = Instant::now();
         // They are sent in this order, and the browser takes them in this order.
-        let (moved, pressed, released) = tokio::join!(biased; self.mouse("mouseMoved", x, y), self.mouse("mousePressed", x, y), self.mouse("mouseReleased", x, y));
-        moved.and(pressed).and(released)?;
+        self.tap(x, y, 0, 1).await?;
+        self.after(since).await
+    }
+
+    async fn tap(&self, x: f64, y: f64, button: u8, count: u8) -> Result<()> {
+        let (moved, pressed, released) = tokio::join!(biased; self.mouse("mouseMoved", x, y, 0, 0, 0), self.mouse("mousePressed", x, y, button, 1 << button, count), self.mouse("mouseReleased", x, y, button, 0, count));
+        moved.and(pressed).and(released).map(drop)
+    }
+
+    /// Where something with a name is, scrolled to where it can be seen.
+    pub async fn place(&self, name: &str) -> Result<(f64, f64)> {
+        let place = self.call("aim", &[json!(name)]).await?;
+        Self::check(&place)?;
+        Ok((place["x"].as_f64().unwrap_or(0.0), place["y"].as_f64().unwrap_or(0.0)))
+    }
+
+    /// The mouse at a place on the page, as in the pictures of it. `to` is where a drag ends.
+    pub async fn hand(&self, hand: Hand, at: (f64, f64), to: Option<(f64, f64)>) -> Result<String> {
+        self.free().await?;
+        let inside = |(x, y): (f64, f64)| (0.0..f64::from(WIDTH)).contains(&x) && (0.0..f64::from(HEIGHT)).contains(&y);
+        if !inside(at) || to.is_some_and(|to| !inside(to)) {
+            return cannot(format!("That is outside of the page, which goes from 0, 0 to {WIDTH}, {HEIGHT}"));
+        }
+        self.does(if hand == Hand::Move { "move" } else { "press" }, Some(at));
+        let since = Instant::now();
+        let (x, y) = at;
+        match hand {
+            Hand::Move => drop(self.mouse("mouseMoved", x, y, 0, 0, 0).await?),
+            Hand::Click => self.tap(x, y, 0, 1).await?,
+            Hand::Right => self.tap(x, y, 1, 1).await?,
+            Hand::Double => {
+                self.tap(x, y, 0, 1).await?;
+                self.tap(x, y, 0, 2).await?;
+            }
+            Hand::Drag => {
+                let Some(to) = to else { return cannot("Say where to drag it") };
+                self.mouse("mouseMoved", x, y, 0, 0, 0).await?;
+                self.mouse("mousePressed", x, y, 0, 1, 1).await?;
+                // Pages only take it for a drag when the mouse is seen on its way.
+                for step in 1..=DRAG {
+                    let far = f64::from(step) / f64::from(DRAG);
+                    self.mouse("mouseMoved", x + (to.0 - x) * far, y + (to.1 - y) * far, 0, 1, 0).await?;
+                    tokio::time::sleep(Duration::from_millis(12)).await;
+                }
+                self.does("press", Some(to));
+                self.mouse("mouseReleased", to.0, to.1, 0, 0, 1).await?;
+            }
+        }
         self.after(since).await
     }
 
@@ -443,11 +525,18 @@ impl Tab {
         self.after(since).await
     }
 
-    pub async fn press(&self, key: &str) -> Result<String> {
+    /// Presses a key, and holds it for as long as `hold` says.
+    pub async fn press(&self, key: &str, hold: Duration) -> Result<String> {
         self.free().await?;
         self.does("write", None);
         let since = Instant::now();
-        self.key(key).await?;
+        if hold.is_zero() {
+            self.key(key).await?;
+        } else {
+            self.hold(key, true).await?;
+            tokio::time::sleep(hold.min(MOST_HOLD)).await;
+            self.hold(key, false).await?;
+        }
         self.after(since).await
     }
 
@@ -504,9 +593,20 @@ impl Tab {
         BASE64.decode(answer["data"].as_str().unwrap_or_default()).map_err(|_| Error::Slow)
     }
 
-    async fn mouse(&self, kind: &str, x: f64, y: f64) -> Result<Value> {
-        let pressed = kind != "mouseMoved";
-        self.ask("Input.dispatchMouseEvent", json!({ "type": kind, "x": x, "y": y, "button": if pressed { "left" } else { "none" }, "buttons": u8::from(kind == "mousePressed"), "clickCount": u8::from(pressed) })).await
+    /// `button` is 0, 1 or 2 for left, right and middle. `held` are those that are down, as bits.
+    async fn mouse(&self, kind: &str, x: f64, y: f64, button: u8, held: u8, count: u8) -> Result<Value> {
+        let button = if count == 0 { "none" } else { ["left", "right", "middle"][usize::from(button.min(2))] };
+        self.ask("Input.dispatchMouseEvent", json!({ "type": kind, "x": x, "y": y, "button": button, "buttons": held, "clickCount": count })).await
+    }
+
+    /// A key goes down, or comes up again.
+    async fn hold(&self, key: &str, down: bool) -> Result<()> {
+        let Some(Known { name, code, number, text }) = known(key) else {
+            // Letters of other languages have no key of their own here.
+            return if key.chars().count() != 1 { cannot(format!("There is no key called {key}")) } else if down { self.ask("Input.insertText", json!({ "text": key })).await.map(drop) } else { Ok(()) };
+        };
+        let kind = match (down, text.is_empty()) { (true, false) => "keyDown", (true, true) => "rawKeyDown", _ => "keyUp" };
+        self.ask("Input.dispatchKeyEvent", json!({ "type": kind, "key": name, "code": code, "windowsVirtualKeyCode": number, "text": if down { text } else { String::new() } })).await.map(drop)
     }
 
     /// `Enter`, `Shift+Tab`, `Control+a`.
@@ -535,28 +635,13 @@ impl Tab {
             self.ask("Input.dispatchKeyEvent", json!({ "type": "keyUp", "key": key, "windowsVirtualKeyCode": number, "modifiers": held })).await?;
             return Ok(());
         }
-        let (code, number, text) = match key {
-            "Enter" => ("Enter", 13, "\r"),
-            "Tab" => ("Tab", 9, ""),
-            "Escape" => ("Escape", 27, ""),
-            "Backspace" => ("Backspace", 8, ""),
-            "Delete" => ("Delete", 46, ""),
-            "Space" | " " => ("Space", 32, " "),
-            "ArrowUp" => ("ArrowUp", 38, ""),
-            "ArrowDown" => ("ArrowDown", 40, ""),
-            "ArrowLeft" => ("ArrowLeft", 37, ""),
-            "ArrowRight" => ("ArrowRight", 39, ""),
-            "PageUp" => ("PageUp", 33, ""),
-            "PageDown" => ("PageDown", 34, ""),
-            "Home" => ("Home", 36, ""),
-            "End" => ("End", 35, ""),
-            _ if key.chars().count() == 1 => {
-                self.ask("Input.insertText", json!({ "text": key })).await?;
-                return Ok(());
-            }
-            _ => return cannot(format!("There is no key called {key}")),
-        };
-        let name = if code == "Space" { " " } else { code };
+        if held == 0 {
+            self.hold(key, true).await?;
+            return self.hold(key, false).await;
+        }
+        let Some(Known { name, code, number, text }) = known(key) else { return cannot(format!("There is no key called {key}")) };
+        // A letter with Alt is a command and writes nothing.
+        let text = if held & 1 == 1 { String::new() } else { text };
         self.ask("Input.dispatchKeyEvent", json!({ "type": if text.is_empty() { "rawKeyDown" } else { "keyDown" }, "key": name, "code": code, "windowsVirtualKeyCode": number, "modifiers": held, "text": text })).await?;
         self.ask("Input.dispatchKeyEvent", json!({ "type": "keyUp", "key": name, "code": code, "windowsVirtualKeyCode": number, "modifiers": held })).await?;
         Ok(())
@@ -587,27 +672,22 @@ impl Tab {
         if !self.info().taken {
             return cannot("Take over first");
         }
-        let acts = matches!(input, Input::Up { .. } | Input::Key { .. });
+        let acts = matches!(input, Input::Up { .. } | Input::Key { .. } | Input::Held { down: false, .. });
         match input {
-            Input::Move { x, y } => drop(self.mouse("mouseMoved", x, y).await?),
-            Input::Down { x, y } => drop(self.mouse("mousePressed", x, y).await?),
-            Input::Up { x, y } => drop(self.mouse("mouseReleased", x, y).await?),
+            Input::Move { x, y, held } => drop(self.mouse("mouseMoved", x, y, 0, held & 7, 0).await?),
+            Input::Down { x, y, button, count } => drop(self.mouse("mousePressed", x, y, button.min(2), 1 << button.min(2), count).await?),
+            Input::Up { x, y, button, count } => drop(self.mouse("mouseReleased", x, y, button.min(2), 0, count).await?),
             Input::Wheel { x, y, dx, dy } => drop(self.ask("Input.dispatchMouseEvent", json!({ "type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy })).await?),
             Input::Text { text } => drop(self.ask("Input.insertText", json!({ "text": text })).await?),
             Input::Key { key } => self.key(&key).await?,
+            Input::Held { key, down } => self.hold(&key, down).await?,
         }
         if acts {
             // A page may call itself something else after a press, without going anywhere.
             let tab = self.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(300)).await;
-                let Ok(answer) = tab.ask("Runtime.evaluate", json!({ "expression": "document.title", "returnByValue": true })).await else { return };
-                let title = answer["result"]["value"].as_str().unwrap_or_default();
-                let mut info = tab.state.info.lock().unwrap();
-                if info.title != title {
-                    info.title = title.into();
-                    let _ = tab.state.changed.send(());
-                }
+                call(&tab.wire, &tab.session, &tab.state).await;
             });
         }
         Ok(())
@@ -645,6 +725,43 @@ impl Drop for Watching {
         if self.tab.state.watchers.fetch_sub(1, Ordering::SeqCst) == 1 {
             let tab = self.tab.clone();
             tokio::spawn(async move { tab.ask("Page.stopScreencast", json!({})).await });
+        }
+    }
+}
+
+/// A key the way a page hears of it, with what it writes.
+struct Known {
+    name: String,
+    code: String,
+    number: u32,
+    text: String,
+}
+
+fn known(key: &str) -> Option<Known> {
+    let named = |name: &str, code: &str, number, text: &str| Some(Known { name: name.into(), code: code.into(), number, text: text.into() });
+    match key {
+        "Enter" => named(key, key, 13, "\r"),
+        "Space" | " " => named(" ", "Space", 32, " "),
+        "Tab" => named(key, key, 9, ""),
+        "Escape" => named(key, key, 27, ""),
+        "Backspace" => named(key, key, 8, ""),
+        "Delete" => named(key, key, 46, ""),
+        "ArrowLeft" => named(key, key, 37, ""),
+        "ArrowUp" => named(key, key, 38, ""),
+        "ArrowRight" => named(key, key, 39, ""),
+        "ArrowDown" => named(key, key, 40, ""),
+        "PageUp" => named(key, key, 33, ""),
+        "PageDown" => named(key, key, 34, ""),
+        "End" => named(key, key, 35, ""),
+        "Home" => named(key, key, 36, ""),
+        "Shift" => named(key, "ShiftLeft", 16, ""),
+        "Control" => named(key, "ControlLeft", 17, ""),
+        "Alt" => named(key, "AltLeft", 18, ""),
+        _ => {
+            let letter = key.chars().next().filter(|letter| key.len() == 1 && letter.is_ascii_alphanumeric())?;
+            let big = letter.to_ascii_uppercase();
+            let code = if letter.is_ascii_digit() { format!("Digit{letter}") } else { format!("Key{big}") };
+            Some(Known { name: key.into(), code, number: u32::from(big), text: key.into() })
         }
     }
 }
@@ -689,6 +806,48 @@ fn what_changed(old: &[String], page: &str) -> Option<String> {
     Some(out)
 }
 
+/// A frame of another site is a page of its own to the browser. It waits until it has its fence.
+fn frames() -> Value {
+    json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true, "filter": [{ "type": "iframe" }] })
+}
+
+/// Puts the fence around a frame of another site, and around those inside of it.
+fn fence(wire: Wire, session: String) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+    Box::pin(async move {
+        let mut events = wire.listen(&session);
+        let _ = tokio::join!(biased;
+            wire.ask(&session, "Page.enable", json!({})),
+            wire.ask(&session, "Page.addScriptToEvaluateOnNewDocument", json!({ "source": FENCE, "runImmediately": true })),
+            wire.ask(&session, "Target.setAutoAttach", frames()),
+            wire.ask(&session, "Runtime.runIfWaitingForDebugger", json!({}))
+        );
+        while let Some(event) = events.recv().await {
+            inner(&wire, &event);
+        }
+    })
+}
+
+/// Frames that come and go.
+fn inner(wire: &Wire, event: &Event) {
+    let session = event.params["sessionId"].as_str().unwrap_or_default();
+    match event.method.as_str() {
+        "Target.attachedToTarget" => drop(tokio::spawn(fence(wire.clone(), session.into()))),
+        "Target.detachedFromTarget" => wire.forget(session),
+        _ => {}
+    }
+}
+
+/// Takes over what a page calls itself.
+async fn call(wire: &Wire, session: &str, state: &State) {
+    let Ok(answer) = wire.ask(session, "Runtime.evaluate", json!({ "expression": "document.title", "returnByValue": true })).await else { return };
+    let title = answer["result"]["value"].as_str().unwrap_or_default();
+    let mut info = state.info.lock().unwrap();
+    if info.title != title {
+        info.title = title.into();
+        let _ = state.changed.send(());
+    }
+}
+
 async fn hear(wire: Wire, session: String, state: Arc<State>, mut events: mpsc::UnboundedReceiver<Event>) {
     let wrong = |state: &State, line: String| {
         let mut console = state.console.lock().unwrap();
@@ -704,7 +863,9 @@ async fn hear(wire: Wire, session: String, state: Arc<State>, mut events: mpsc::
         tokio::spawn(async move { wire.ask(&session, method, params).await });
     };
     let mut main = String::new();
-    while let Some(Event { method, params }) = events.recv().await {
+    while let Some(event) = events.recv().await {
+        inner(&wire, &event);
+        let Event { method, params } = event;
         match method.as_str() {
             "Page.screencastFrame" => {
                 tell("Page.screencastFrameAck", json!({ "sessionId": params["sessionId"] }));
@@ -736,6 +897,8 @@ async fn hear(wire: Wire, session: String, state: Arc<State>, mut events: mpsc::
                 state.stir();
                 if was {
                     let _ = state.changed.send(());
+                    let (wire, session, state) = (wire.clone(), session.clone(), state.clone());
+                    tokio::spawn(async move { call(&wire, &session, &state).await });
                 }
             }
             "Network.requestWillBeSent" => {

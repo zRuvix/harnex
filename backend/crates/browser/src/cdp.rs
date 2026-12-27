@@ -111,6 +111,11 @@ impl Wire {
         events
     }
 
+    /// Nobody hears about this one any more.
+    pub fn forget(&self, session: &str) {
+        self.inside.lock().unwrap().ears.remove(session);
+    }
+
     pub fn is_closed(&self) -> bool {
         self.inside.lock().unwrap().closed
     }
