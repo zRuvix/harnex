@@ -8,7 +8,7 @@ mod model;
 pub mod rules;
 mod wires;
 
-pub use event::{Change, Event, Reply};
+pub use event::{Alert, Change, Event, Reply};
 pub use model::*;
 pub use wires::{near, route};
 

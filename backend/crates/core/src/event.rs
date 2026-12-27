@@ -39,8 +39,19 @@ pub enum Change {
     Changes,
     Usage { id: Id, input: u64, output: u64 },
     Tabs(serde_json::Value),
+    /// All terminals of the person, in every project.
+    Terminals(serde_json::Value),
+    /// Worth calling the person back for, when they look at something else.
+    Alert(Alert),
     /// A short word for the person: something did not work.
     Trouble(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Alert {
+    pub agent: Id,
+    pub title: String,
+    pub text: String,
 }
 
 /// What the person answered to a question.

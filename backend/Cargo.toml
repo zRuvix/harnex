@@ -16,17 +16,25 @@ harnex-agents = { path = "crates/agents" }
 harnex-browser = { path = "crates/browser" }
 harnex-work = { path = "crates/work" }
 harnex-engine = { path = "crates/engine" }
+harnex-agent = { path = "crates/hx" }
 
 anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }
 base64 = "0.22"
 futures-util = "0.3"
 getrandom = "0.3"
+globset = "0.4"
+grep-regex = "0.1"
+grep-searcher = "0.1"
+ignore = "0.4"
 imagesize = "0.14"
 mime_guess = "2"
 png = "0.18"
+portable-pty = "0.9"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "gzip", "stream", "system-proxy"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 rust-embed = "8"
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -37,7 +45,9 @@ tokio-tungstenite = "0.26"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
+win32job = "2"
 which = "8"
+winreg = "0.56"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

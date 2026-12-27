@@ -335,12 +335,23 @@ pub enum ChangeState {
     Kept,
     /// Sent back to the agent, with a word on what is wrong.
     Back,
+    /// It was kept, and then the person took it out of the folder again.
+    Undone,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Check {
     pub name: String,
     pub ok: bool,
+}
+
+/// A file as it was before a change was kept, and after. Each is the name of what was in it, or
+/// nothing when there was no such file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wrote {
+    pub path: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
 }
 
 /// What an agent changed and the person has to look over. The lines are not in here: they are
@@ -359,6 +370,9 @@ pub struct ChangeSet {
     pub checks: Vec<Check>,
     pub base: String,
     pub head: String,
+    /// What keeping it did to the folder. It is needed to undo that.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wrote: Vec<Wrote>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]

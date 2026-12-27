@@ -5,16 +5,21 @@
 //! the person keeps get into the real folder.
 //!
 //! The copies are made with git, but in a store of Harnex's own beside its other data. The
-//! project's own `.git` is only read, never written: no branches, no commits, no surprises.
+//! project's own `.git` is only read here. It is written in `ship` alone, when the person says so.
 //! It works the same for folders that do not use git at all.
 
+mod files;
 mod parts;
+mod ship;
 
+pub use files::{Listed, Tree};
 pub use parts::{Changed, Part};
+pub use ship::{Check, Loose, Pull, Remark, Ship, Standing};
 
+use harnex_core::Wrote;
 use parts::{apply, read_diff};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     ffi::OsStr,
     path::{Path, PathBuf},
     process::Stdio,
@@ -25,12 +30,16 @@ use tokio::{io::AsyncWriteExt, process::Command};
 pub enum Error {
     #[error("Harnex needs git for this, and it is not on this computer")]
     NoGit,
+    #[error("Pull requests need GitHub's own program. Get it at cli.github.com, then sign in with gh auth login")]
+    NoGh,
     #[error("{0}")]
     Git(String),
     #[error("{0}")]
     Disk(#[from] std::io::Error),
     #[error("{0} was changed in the meantime, in the same lines. Look at it yourself, or send the change back.")]
     Clash(String),
+    #[error("{0} was changed again since then, in the same place. Nothing was touched, so that nothing gets lost.")]
+    Later(String),
     #[error("{0}")]
     Folder(String),
 }
@@ -42,19 +51,28 @@ const LEFT_OUT: &str = ".harnex\nnode_modules\ntarget\n.venv\nvenv\n__pycache__\
 const LENT: [&str; 2] = ["node_modules", ".venv"];
 const MOST_FILES: usize = 60_000;
 
+/// A file with what is in it now, and what should be.
+struct Write {
+    path: String,
+    now: Option<Vec<u8>>,
+    wanted: Option<Vec<u8>>,
+}
+
 pub struct Work {
     project: PathBuf,
     git: PathBuf,
     copies: PathBuf,
     /// One at a time: git locks its own files, and two reviews must not cross.
     turn: tokio::sync::Mutex<()>,
+    /// Which state an index was left in. Starting git is slow on Windows, so what is known is not asked again.
+    left: std::sync::Mutex<HashMap<PathBuf, String>>,
 }
 
 impl Work {
     /// `data` is a folder of Harnex's own for this project.
     pub async fn open(project: &Path, data: &Path) -> Result<Self> {
         check_folder(project)?;
-        let work = Self { project: project.into(), git: data.join("history.git"), copies: data.join("copies"), turn: tokio::sync::Mutex::default() };
+        let work = Self { project: project.into(), git: data.join("history.git"), copies: data.join("copies"), turn: tokio::sync::Mutex::default(), left: std::sync::Mutex::default() };
         std::fs::create_dir_all(&work.copies)?;
         if !work.git.join("HEAD").exists() {
             run(Command::new("git").args(["init", "--quiet", "--bare"]).arg(&work.git), None).await?;
@@ -89,8 +107,37 @@ impl Work {
         Ok(String::from_utf8_lossy(&self.git(args).await?).trim().into())
     }
 
+    /// What a name of Harnex's own stands for. They are small files, so git is not started for them.
+    async fn named(&self, name: &str) -> Option<String> {
+        let here = std::fs::read_to_string(self.git.join(name)).ok().map(|state| state.trim().to_string()).filter(|state| check_state(state).is_ok());
+        match here {
+            Some(state) => Some(state),
+            // Somebody may have packed them.
+            None if self.git.join("packed-refs").exists() => self.word(["rev-parse", "--verify", "--quiet", name]).await.ok(),
+            None => None,
+        }
+    }
+
+    /// Whether a folder still looks the way its index says.
+    async fn untouched(&self, folder: &Path, index: &Path) -> bool {
+        let mut look = self.command();
+        look.arg("--git-dir").arg(&self.git).arg("--work-tree").arg(folder).current_dir(folder).env("GIT_INDEX_FILE", index);
+        run(look.args(["ls-files", "--others", "--modified", "--deleted", "--exclude-standard"]), None).await.is_ok_and(|names| names.is_empty())
+    }
+
     /// Saves how a folder looks now, and gives back the name of that state.
     async fn save(&self, folder: &Path, index: &Path, before: Option<&str>, why: &str) -> Result<String> {
+        let left = self.left.lock().unwrap().remove(index);
+        let same = before.is_some() && left.as_deref() == before && self.untouched(folder, index).await;
+        let state = match before {
+            Some(before) if same => before.to_string(),
+            _ => self.save_all(folder, index, before, why).await?,
+        };
+        self.left.lock().unwrap().insert(index.into(), state.clone());
+        Ok(state)
+    }
+
+    async fn save_all(&self, folder: &Path, index: &Path, before: Option<&str>, why: &str) -> Result<String> {
         let mut add = self.command();
         add.arg("--git-dir").arg(&self.git).arg("--work-tree").arg(folder).current_dir(folder).env("GIT_INDEX_FILE", index);
         run(add.args(["add", "--all", "--ignore-errors", "."]), None).await?;
@@ -104,7 +151,7 @@ impl Work {
         let mut args = vec!["commit-tree".to_string(), tree, "-m".into(), why.into()];
         let parent = match before {
             Some(before) => Some(before.to_string()),
-            None => self.word(["rev-parse", "--verify", "--quiet", "refs/harnex/history"]).await.ok(),
+            None => self.named("refs/harnex/history").await,
         };
         args.extend(parent.into_iter().flat_map(|parent| ["-p".into(), parent]));
         self.word(args).await
@@ -112,9 +159,11 @@ impl Work {
 
     /// The real folder as it is now.
     async fn snapshot(&self) -> Result<String> {
-        let last = self.word(["rev-parse", "--verify", "--quiet", "refs/harnex/project"]).await.ok();
+        let last = self.named("refs/harnex/project").await;
         let now = self.save(&self.project, &self.git.join("project.index"), last.as_deref(), "The project").await?;
-        self.git(["update-ref", "refs/harnex/project", &now]).await?;
+        if last.as_ref() != Some(&now) {
+            self.git(["update-ref", "refs/harnex/project", &now]).await?;
+        }
         Ok(now)
     }
 
@@ -136,12 +185,23 @@ impl Work {
         let _turn = self.turn.lock().await;
         check_name(agent)?;
         let copy = self.copy_of(agent);
-        let base = self.word(["rev-parse", "--verify", "--quiet", &Self::base_of(agent)]).await.ok();
-        if let (true, Some(base)) = (copy.join(".git").exists(), &base)
-            && self.save(&copy, &self.index_of(agent), Some(base), "Work").await? != *base {
+        let base = self.named(&Self::base_of(agent)).await;
+        let now = if let (true, Some(base)) = (copy.join(".git").exists(), &base) {
+            // Two folders with an index each, so both are looked through at the same time.
+            let index = self.index_of(agent);
+            let (mine, now) = tokio::join!(self.save(&copy, &index, Some(base), "Work"), self.snapshot());
+            if mine? != *base {
                 return Ok(copy);
             }
-        let now = self.snapshot().await?;
+            let now = now?;
+            if now == *base && stands_at(&copy, base) {
+                self.lend_all(&copy);
+                return Ok(copy);
+            }
+            now
+        } else {
+            self.snapshot().await?
+        };
         if copy.join(".git").exists() {
             for args in [vec!["reset", "--quiet", "--hard", &now], vec!["clean", "--quiet", "-fd"]] {
                 run(self.command().arg("-C").arg(&copy).args(args), None).await?;
@@ -152,10 +212,14 @@ impl Work {
             self.git(["worktree", "add", "--quiet", "--detach", "--force", &place, &now]).await?;
         }
         self.git(["update-ref", &Self::base_of(agent), &now]).await?;
+        self.lend_all(&copy);
+        Ok(copy)
+    }
+
+    fn lend_all(&self, copy: &Path) {
         for name in LENT {
             lend(&self.project.join(name), &copy.join(name));
         }
-        Ok(copy)
     }
 
     /// What the agent has changed since the person last looked: from which state to which.
@@ -165,7 +229,11 @@ impl Work {
         if !copy.join(".git").exists() {
             return Ok(None);
         }
-        let base = self.word(["rev-parse", "--verify", &Self::base_of(agent)]).await?;
+        let name = Self::base_of(agent);
+        let base = match self.named(&name).await {
+            Some(base) => base,
+            None => self.word(["rev-parse", "--verify", &name]).await?,
+        };
         let head = self.save(&copy, &self.index_of(agent), Some(&base), "Work").await?;
         if head == base {
             return Ok(None);
@@ -222,10 +290,10 @@ impl Work {
     }
 
     /// Puts the parts that are kept into the real folder. Either all of them get in, or none.
-    /// Gives back which files were written.
-    pub async fn keep(&self, agent: &str, base: &str, head: &str, undone: &HashSet<String>) -> Result<Vec<String>> {
+    /// Gives back which files were written, with what is needed to undo it.
+    pub async fn keep(&self, agent: &str, base: &str, head: &str, undone: &HashSet<String>) -> Result<Vec<Wrote>> {
         let _turn = self.turn.lock().await;
-        let mut writes: Vec<(String, Option<Vec<u8>>)> = vec![];
+        let mut writes = vec![];
         for file in self.parts(base, head).await? {
             if file.parts.iter().all(|part| undone.contains(&part.id)) {
                 continue;
@@ -239,22 +307,109 @@ impl Work {
                 (Some(before), Some(_)) if !file.binary => Some(apply(before, &file.parts, undone)),
                 _ => after,
             };
-            let merged = if now == before {
+            let wanted = if now == before {
                 wanted
             } else if now == wanted {
                 continue;
             } else {
-                self.mix(now, before, wanted, file.binary, &file.path).await?
+                self.mix(now.clone(), before, wanted, file.binary, &file.path).await?
             };
-            writes.push((file.path, merged));
+            writes.push(Write { path: file.path, now, wanted });
         }
-        for (path, content) in &writes {
-            write(&self.place(path)?, content.as_deref())?;
-        }
+        let wrote = self.remember(&writes).await?;
+        self.write_all(&writes)?;
         // From here on only what comes after counts as new.
         self.git(["update-ref", &Self::base_of(agent), head]).await?;
         self.even_out(agent, head).await?;
-        Ok(writes.into_iter().map(|(path, _)| path).collect())
+        Ok(wrote)
+    }
+
+    /// Undoes what keeping a change did to the real folder, or does it again. What came after it stays.
+    /// Either all of it works out, or nothing is touched. Gives back which files were written.
+    pub async fn put_back(&self, wrote: &[Wrote], again: bool) -> Result<Vec<String>> {
+        let _turn = self.turn.lock().await;
+        let mut writes = vec![];
+        for file in wrote {
+            let (from, to) = if again { (&file.before, &file.after) } else { (&file.after, &file.before) };
+            let (from, wanted) = (self.stored(from.as_deref()).await?, self.stored(to.as_deref()).await?);
+            let now = read(&self.place(&file.path)?)?;
+            let wanted = if now == wanted || now == from {
+                wanted
+            } else {
+                self.mix(now.clone(), from, wanted, false, &file.path).await.map_err(|why| if let Error::Clash(path) = why { Error::Later(path) } else { why })?
+            };
+            if now == wanted {
+                continue;
+            }
+            writes.push(Write { path: file.path.clone(), now, wanted });
+        }
+        self.write_all(&writes)?;
+        Ok(writes.into_iter().map(|file| file.path).collect())
+    }
+
+    /// What keeping a change did to the real folder, in lines, to read it again later.
+    pub async fn kept_parts(&self, wrote: &[Wrote]) -> Result<Vec<Changed>> {
+        let _turn = self.turn.lock().await;
+        let mut states = vec![];
+        for (side, after) in [("before", false), ("after", true)] {
+            let index = self.git.join(format!("kept-{side}.index"));
+            let _ = std::fs::remove_file(&index);
+            let list: String = wrote.iter().filter_map(|file| Some(format!("100644 {}\t{}\0", if after { &file.after } else { &file.before }.as_deref()?, file.path))).collect();
+            let git = || { let mut git = self.command(); git.arg("--git-dir").arg(&self.git).env("GIT_INDEX_FILE", &index); git };
+            run(git().args(["update-index", "-z", "--add", "--index-info"]), Some(list.as_bytes())).await?;
+            let tree = run(git().arg("write-tree"), None).await;
+            let _ = std::fs::remove_file(&index);
+            states.push(String::from_utf8_lossy(&tree?).trim().to_string());
+        }
+        self.parts(&states[0], &states[1]).await
+    }
+
+    async fn stored(&self, name: Option<&str>) -> Result<Option<Vec<u8>>> {
+        let Some(name) = name else { return Ok(None) };
+        Ok(Some(self.git(["cat-file", "blob", check_state(name)?]).await?))
+    }
+
+    /// Saves what is in these files now and what will be, all at once because starting git is slow.
+    async fn remember(&self, writes: &[Write]) -> Result<Vec<Wrote>> {
+        let folder = self.git.join("merge");
+        std::fs::create_dir_all(&folder)?;
+        let (mut paths, mut list) = (vec![], String::new());
+        for (at, file) in writes.iter().enumerate() {
+            for (side, content) in [("before", &file.now), ("after", &file.wanted)] {
+                let Some(content) = content else { continue };
+                let path = folder.join(format!("{at}-{side}"));
+                std::fs::write(&path, content)?;
+                list.push_str(&format!("{}\n", path.to_string_lossy()));
+                paths.push(path);
+            }
+        }
+        let names = if paths.is_empty() { Ok(vec![]) } else { run(self.command().arg("--git-dir").arg(&self.git).args(["hash-object", "-w", "--no-filters", "--stdin-paths"]), Some(list.as_bytes())).await };
+        for path in &paths {
+            let _ = std::fs::remove_file(path);
+        }
+        let names = String::from_utf8_lossy(&names?).into_owned();
+        let mut names = names.lines();
+        let mut next = |there: bool| if there { names.next().map(|name| Some(name.to_string())).ok_or_else(|| Error::Git("Not every file could be saved first".into())) } else { Ok(None) };
+        writes.iter().map(|file| Ok(Wrote { path: file.path.clone(), before: next(file.now.is_some())?, after: next(file.wanted.is_some())? })).collect()
+    }
+
+    /// Writes all of them. When one does not work, those before it go back to what they were.
+    fn write_all(&self, writes: &[Write]) -> Result<()> {
+        for (at, file) in writes.iter().enumerate() {
+            if let Err(why) = self.place(&file.path).and_then(|place| write(&place, file.wanted.as_deref())) {
+                self.unwrite(&writes[..=at]);
+                return Err(why);
+            }
+        }
+        Ok(())
+    }
+
+    fn unwrite(&self, writes: &[Write]) {
+        for file in writes {
+            if let Ok(place) = self.place(&file.path) {
+                let _ = write(&place, file.now.as_deref());
+            }
+        }
     }
 
     /// Takes everything the agent did since the last look back out of its copy.
@@ -301,7 +456,8 @@ impl Work {
             // Only the link goes, never what it leads to.
             let link = copy.join(name);
             if link.is_symlink() {
-                std::fs::remove_file(link)?;
+                // On Windows a link to a folder goes like an empty folder, and only that way.
+                if cfg!(windows) { std::fs::remove_dir(link)? } else { std::fs::remove_file(link)? }
             }
         }
         if copy.exists() {
@@ -376,6 +532,12 @@ fn check_folder(folder: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Whether a copy was last put to this state, and its agent did not go anywhere else with git.
+fn stands_at(copy: &Path, state: &str) -> bool {
+    let at = std::fs::read_to_string(copy.join(".git")).ok().and_then(|text| std::fs::read_to_string(copy.join(text.trim().strip_prefix("gitdir: ")?).join("HEAD")).ok());
+    at.is_some_and(|at| at.trim() == state)
 }
 
 fn lend(from: &Path, to: &Path) {

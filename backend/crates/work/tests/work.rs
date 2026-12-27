@@ -1,4 +1,4 @@
-use harnex_work::{Error, Work};
+use harnex_work::{Error, Ship, Work};
 use std::{collections::HashSet, fs, path::Path};
 
 const TEXT: &str = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve\n";
@@ -37,7 +37,7 @@ async fn only_what_is_kept_gets_in() {
 
     let undone = HashSet::from(["a.txt#1".to_string(), "old.txt#0".to_string()]);
     let written = work.keep("a", &base, &head, &undone).await.unwrap();
-    assert_eq!(written, ["a.txt", "new.txt"]);
+    assert_eq!(written.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), ["a.txt", "new.txt"]);
     assert_eq!(read(project.join("a.txt")), TEXT.replace("two", "2"));
     assert_eq!(read(project.join("new.txt")), "new without an end");
     assert!(project.join("old.txt").exists());
@@ -46,6 +46,50 @@ async fn only_what_is_kept_gets_in() {
     assert_eq!(read(copy.join("a.txt")), TEXT.replace("two", "2"));
     assert!(copy.join("old.txt").exists());
     assert!(work.collect("a").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn what_was_kept_can_be_undone() {
+    let (_folder, work, project) = start().await;
+    fs::write(project.join("lines.txt"), "one\r\ntwo\r\n").unwrap();
+    fs::write(project.join("dots.bin"), [0, 1, 2]).unwrap();
+    let copy = work.prepare("a").await.unwrap();
+    fs::write(copy.join("a.txt"), TEXT.replace("two", "2").replace("eleven", "11")).unwrap();
+    fs::write(copy.join("lines.txt"), "one\r\n2\r\n").unwrap();
+    fs::write(copy.join("dots.bin"), [0, 9]).unwrap();
+    fs::create_dir(copy.join("deep")).unwrap();
+    fs::write(copy.join("deep/new.txt"), "new\n").unwrap();
+    fs::remove_file(copy.join("old.txt")).unwrap();
+    let (base, head) = work.collect("a").await.unwrap().unwrap();
+    // One part is not kept, so doing it again must not bring that in either.
+    let wrote = work.keep("a", &base, &head, &HashSet::from(["a.txt#1".to_string()])).await.unwrap();
+    assert_eq!(wrote.len(), 5);
+
+    // What the person did since then, in other lines, stays.
+    let mine = TEXT.replace("twelve", "12");
+    fs::write(project.join("a.txt"), mine.replace("two", "2")).unwrap();
+    work.put_back(&wrote, false).await.unwrap();
+    assert_eq!(read(project.join("a.txt")), mine);
+    assert_eq!(read(project.join("lines.txt")), "one\r\ntwo\r\n");
+    assert_eq!(fs::read(project.join("dots.bin")).unwrap(), [0, 1, 2]);
+    assert_eq!(read(project.join("old.txt")), "old\n");
+    assert!(!project.join("deep/new.txt").exists());
+    assert!(work.put_back(&wrote, false).await.unwrap().is_empty(), "twice is the same as once");
+
+    // The agent goes on from there, without it.
+    work.prepare("a").await.unwrap();
+    assert_eq!(read(copy.join("a.txt")), mine);
+    assert!(work.collect("a").await.unwrap().is_none());
+
+    work.put_back(&wrote, true).await.unwrap();
+    assert_eq!(read(project.join("a.txt")), mine.replace("two", "2"));
+    assert!(project.join("deep/new.txt").exists() && !project.join("old.txt").exists());
+
+    // The same line, or a new file that somebody wrote in: nothing at all happens.
+    fs::write(project.join("deep/new.txt"), "new\nand mine\n").unwrap();
+    assert!(matches!(work.put_back(&wrote, false).await, Err(Error::Later(path)) if path == "deep/new.txt"));
+    assert_eq!(read(project.join("a.txt")), mine.replace("two", "2"));
+    assert!(!project.join("old.txt").exists());
 }
 
 #[tokio::test]
@@ -143,4 +187,136 @@ async fn one_gets_what_another_has_changed() {
     fs::write(a.join("more.txt"), "more\n").unwrap();
     assert!(matches!(work.bring("a", "b").await, Err(Error::Clash(path)) if path == "a.txt"));
     assert!(!b.join("more.txt").exists());
+}
+
+#[tokio::test]
+async fn nothing_is_overlooked_between_two_looks() {
+    let (_folder, work, project) = start().await;
+    let copy = work.prepare("a").await.unwrap();
+    for turn in 0..3 {
+        work.prepare("a").await.unwrap();
+        assert!(work.collect("a").await.unwrap().is_none());
+        // As long as before and at once, so that neither size nor time tells.
+        let text = TEXT.replace("two", ["TWO", "Two", "tWo"][turn]);
+        fs::write(project.join("a.txt"), &text).unwrap();
+        work.prepare("a").await.unwrap();
+        assert_eq!(read(copy.join("a.txt")), text, "the copy follows the project");
+        fs::write(copy.join("a.txt"), text.replace("six", "SIX")).unwrap();
+        let (base, head) = work.collect("a").await.unwrap().unwrap();
+        assert_eq!(work.parts(&base, &head).await.unwrap().len(), 1);
+        work.prepare("a").await.unwrap();
+        assert!(read(copy.join("a.txt")).contains("SIX"), "work in the middle stays");
+        fs::write(copy.join("a.txt"), &text).unwrap();
+        assert!(work.collect("a").await.unwrap().is_none(), "taken back by itself");
+    }
+    // An agent that goes somewhere else with git is brought back.
+    let git = |args: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=Me", "-c", "user.email=me@localhost"]).args(args).current_dir(&copy).status().unwrap().success());
+    git(&["commit", "-q", "--allow-empty", "-m", "Mine"]);
+    let there = || String::from_utf8(std::process::Command::new("git").args(["log", "-1", "--format=%s"]).current_dir(&copy).output().unwrap().stdout).unwrap();
+    assert_eq!(there().trim(), "Mine");
+    work.prepare("a").await.unwrap();
+    assert_eq!(there().trim(), "The project");
+}
+
+#[tokio::test]
+async fn the_person_ships_what_they_chose() {
+    let (folder, _, project) = start().await;
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").args(args).current_dir(&project).output().unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    };
+    assert!(Ship::of(&project).await.unwrap().is_none(), "a folder without git cannot be shipped");
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Me"]);
+    git(&["config", "user.email", "me@localhost"]);
+    git(&["config", "core.autocrlf", "false"]);
+    let ship = Ship::of(&project).await.unwrap().unwrap();
+
+    // The first commit has nothing before it. Only the file that was chosen gets in.
+    fs::write(project.join("[odd] näme.txt"), "x\n").unwrap();
+    fs::write(project.join(".env"), "KEY=1\n").unwrap();
+    let now = ship.standing().await.unwrap();
+    assert!(now.files.iter().any(|file| file.path == ".env" && file.private) && now.remote.is_empty());
+    assert_eq!(ship.difference("[odd] näme.txt").await.unwrap()[0].parts[0].lines, ["+x"]);
+    let all = |names: &[&str]| names.iter().map(|name| (*name).to_string()).collect::<Vec<_>>();
+    assert!(ship.commit("  ", &all(&["a.txt"]), None).await.is_err());
+    assert!(ship.commit("Nothing", &all(&["../a.txt", "nowhere.txt"]), None).await.is_err());
+    ship.commit("First\n\nWith a reason", &all(&["a.txt", "[odd] näme.txt"]), None).await.unwrap();
+    assert_eq!(git(&["log", "-1", "--format=%an %s|%b"]), "Me First|With a reason");
+    assert!(ship.standing().await.unwrap().files.iter().any(|file| file.path == ".env"));
+
+    // What somebody had staged stays staged, and a hook that says no leaves everything as it was.
+    fs::write(project.join("staged.txt"), "s\n").unwrap();
+    git(&["add", "staged.txt"]);
+    fs::write(project.join("a.txt"), "changed\n").unwrap();
+    fs::write(project.join("new.txt"), "n\n").unwrap();
+    fs::remove_file(project.join("[odd] näme.txt")).unwrap();
+    let hook = project.join(".git/hooks/pre-commit");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fs::write(&hook, "#!/bin/sh\necho 'The tests fail' >&2\nexit 1\n").unwrap();
+    #[cfg(unix)]
+    fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let why = ship.commit("Second", &all(&["a.txt", "new.txt", "[odd] näme.txt"]), None).await.unwrap_err();
+    assert!(why.to_string().contains("The tests fail"), "{why}");
+    assert!(git(&["status", "--porcelain", "new.txt"]).starts_with("??"));
+    fs::remove_file(&hook).unwrap();
+    assert!(ship.commit("Second", &all(&["a.txt"]), Some("--force")).await.is_err());
+    ship.commit("Second", &all(&["a.txt", "new.txt", "[odd] näme.txt"]), Some("tea/green")).await.unwrap();
+    assert_eq!(git(&["show", "--name-only", "--format=", "HEAD"]).lines().count(), 3);
+    assert!(git(&["status", "--porcelain", "staged.txt"]).starts_with('A'));
+
+    // Without another side there is nowhere to push to. With one, it goes to the same name there.
+    assert!(ship.push().await.is_err());
+    let there = folder.path().join("there.git");
+    git(&["init", "-q", "--bare", &there.to_string_lossy()]);
+    git(&["remote", "add", "origin", &there.to_string_lossy()]);
+    let now = ship.standing().await.unwrap();
+    assert_eq!((now.branch.as_str(), now.main.as_str(), now.sent, now.ahead), ("tea/green", "main", false, 2));
+    ship.push().await.unwrap();
+    let now = ship.standing().await.unwrap();
+    assert_eq!((now.sent, now.ahead, now.behind), (true, 0, 0));
+
+    // Somebody else was faster. Their work is never written over.
+    let other = folder.path().join("other");
+    git(&["clone", "-q", "-b", "tea/green", &there.to_string_lossy(), &other.to_string_lossy()]);
+    let theirs = |args: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=Bo", "-c", "user.email=bo@localhost"]).args(args).current_dir(&other).status().unwrap().success());
+    theirs(&["commit", "-q", "--allow-empty", "-m", "Theirs"]);
+    theirs(&["push", "-q"]);
+    fs::write(project.join("a.txt"), "mine\n").unwrap();
+    ship.commit("Mine", &all(&["a.txt"]), None).await.unwrap();
+    let why = ship.push().await.unwrap_err();
+    assert!(why.to_string().contains("git pull"), "{why}");
+}
+
+#[tokio::test]
+async fn files_can_be_looked_at() {
+    let (folder, work, project) = start().await;
+    let copy = work.prepare("a").await.unwrap();
+    fs::create_dir_all(copy.join("shots")).unwrap();
+    fs::write(copy.join("shots/one.png"), [0, 1]).unwrap();
+    fs::write(copy.join("a.txt"), TEXT.replace("two", "2").replace("eleven", "11")).unwrap();
+    fs::write(folder.path().join("secret.txt"), "no").unwrap();
+    let paths = |tree: harnex_work::Tree| { let mut paths: Vec<_> = tree.files.into_iter().map(|file| file.path).collect(); paths.sort(); paths };
+    assert_eq!(paths(work.tree().await.unwrap()), [".env", "a.txt", "old.txt"], "what is installed is not listed");
+
+    // What it made is found in its copy, by a short and by a whole path. Outside there is nothing.
+    let made = copy.join("shots/one.png");
+    assert!(work.find(None, "shots/one.png").is_err());
+    for path in ["shots/one.png", "./shots/one.png", &made.to_string_lossy(), &format!("/{}", made.to_string_lossy().replace('\\', "/")), &project.join("shots/one.png").to_string_lossy()] {
+        assert_eq!(fs::read(work.find(Some("a"), path).unwrap()).unwrap(), [0, 1], "{path}");
+    }
+    assert_eq!(work.find(Some("a"), "old.txt").unwrap(), copy.join("old.txt"));
+    assert_eq!(work.find(Some("b"), "old.txt").unwrap(), project.join("old.txt"));
+    for path in ["../secret.txt", "shots/../../secret.txt", ".git/config", "shots", "", &folder.path().join("secret.txt").to_string_lossy()] {
+        assert!(work.find(Some("a"), path).is_err(), "{path}");
+    }
+    assert!(work.find(Some("../.."), "secret.txt").is_err());
+
+    // After keeping it the lines can still be read, without what was undone.
+    let (base, head) = work.collect("a").await.unwrap().unwrap();
+    let wrote = work.keep("a", &base, &head, &HashSet::from(["a.txt#1".to_string()])).await.unwrap();
+    let kept = work.kept_parts(&wrote).await.unwrap();
+    assert_eq!(kept.iter().map(|file| (file.path.as_str(), file.how, file.binary, file.parts.len())).collect::<Vec<_>>(), [("a.txt", "changed", false, 1), ("shots/one.png", "new", true, 1)]);
+    assert!(work.kept_parts(&[]).await.unwrap().is_empty());
+    assert_eq!(paths(work.tree().await.unwrap()).len(), 4);
 }
