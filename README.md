@@ -17,7 +17,11 @@ npm run desktop    # or in a window of its own
 npm run installer  # makes an installer for the system you are on
 ```
 
+On Windows the installer is one file, `desktop/target/release/bundle/nsis/Harnex_0.2.0_x64-setup.exe`. It needs no administrator.
+
 The desktop window also needs what [Tauri needs on your system](https://v2.tauri.app/start/prerequisites/). On Windows that is the C++ build tools; the web view is there already.
+
+Closing the window leaves Harnex beside the clock: agents go on, and it is back at once when you press the icon. Out of sight it gives its memory back. A right click on the icon quits it, starts it with your computer, or makes closing really close it. On Linux it closes for real unless you choose otherwise there.
 
 Then install one of the programs, or use those you have. For example:
 

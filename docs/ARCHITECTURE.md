@@ -100,4 +100,14 @@ Every change is written to SQLite and sent out under one lock, with a number tha
 
 `frontend/src/story.ts` is the seam. It has one set of functions and two sides: `live/` sends them to Harnex, `sample/` plays them out. That is why the app can also be shown as a single page without anything behind it.
 
-The canvas has a still layer for dots and wires, and one for what moves. While nothing moves, nothing is drawn. Animations only move or fade things, so the browser can run them without the rest of the app. Pages other than the chat are loaded after the first one shows.
+The canvas has a still layer for dots and wires, and one for what moves. While nothing moves, nothing is drawn. Animations only move or fade things, so the browser can run them without the rest of the app. Pages other than the chat are loaded when they are wanted, and the canvas is only there once somebody looked at it.
+
+## Opening and resting
+
+In the desktop window the server starts beside the window and not before it, and looks for programs while the window is still being made. It reads every folder of the path once instead of asking for each program in each folder. It takes the same port as last time, because to a browser another port is another site, and it would read and prepare the whole app again.
+
+`desktop/src/tray.rs` is what happens when the window is closed. It is hidden and the web view is asked to use less memory. After a minute the window is gone and only the server is left. What was typed and not sent is kept. While the window is away, agent programs without work end after 90 seconds and not after 15 minutes. They go on with the same conversation when they are needed.
+
+## The Windows installer
+
+It is NSIS, with the steps of Tauri's own installer and pages that look like the app. `desktop/installer/harnex.nsi` is Tauri's template; what differs says `Harnex:`. `look.nsh` draws the window, `pages.nsh` has what is asked, and `English.nsh` all the words. The program goes to `Programs\Harnex` in the local app data, apart from `Harnex` beside it, where chats and settings are. The uninstaller leaves those alone unless the person ticks the box. `node desktop/installer/art.mjs` takes the pictures of the app anew, and `fonts/fonts.py` makes the fonts.
