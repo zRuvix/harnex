@@ -20,7 +20,7 @@ Without a backend, the same page shows the sample. `npm --prefix frontend run sa
 
 ## Another agent
 
-1. Add it to `KNOWN` in `backend/crates/agents/src/catalog.rs`: its program, how it is started, and how people get it.
+1. Add it to `HARNESSES` in `backend/crates/agents/src/catalog.rs`: its program, how it is started, and how people get it.
 2. If it can make pictures, set `draws`. They have to arrive as image content in a tool call, or as a file it names.
 3. `harnex doctor` should now show it.
 
@@ -36,3 +36,11 @@ Add it to `list` and `call` in `backend/crates/engine/src/tools.rs`. The text of
 | `HARNEX_BROWSER` | the browser to use |
 | `HARNEX_LOG` | `info` or `debug` shows more |
 | `HARNEX_DEMO_PACE` | how long the demo agent waits between steps, in milliseconds |
+
+## A release
+
+1. Put the version in `backend/Cargo.toml`, `desktop/Cargo.toml`, `desktop/tauri.conf.json` and the three `package.json`, and what is new in `CHANGELOG.md`.
+2. Tag it on `main`: `git tag v0.2.0 && git push origin v0.2.0`. GitHub builds the installers for every system and puts them in a draft.
+3. Try them, and publish the draft.
+
+Do not upload an installer from your own computer: the paths of your folders, and so your name, are in the program.

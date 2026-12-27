@@ -1,4 +1,4 @@
-// Makes the pictures of the Windows installer: the app itself, playing its sample, photographed by
+// Makes the pictures of the Windows installer and of the README: the app itself, playing its sample, photographed by
 // Edge. Run it again when the app looks different: `node desktop/installer/art.mjs`
 import { execSync, spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -48,6 +48,15 @@ const scene = async (name, tab, left = 0) => {
 await scene('start', '')
 await scene('installing', 'Canvas', 230)
 await scene('ready', 'Changes', 230)
+
+/** The whole window, for the README. */
+const whole = async (name, tab) => {
+  await size(1280, 800); await send('Page.navigate', { url: site }); await wait(4500)
+  await run(`[...document.querySelectorAll('button')].find((key) => key.textContent.trim().startsWith('${tab}')).click()`); await wait(1800)
+  writeFileSync(join(root, 'docs/media', `${name}.png`), Buffer.from(await photo(), 'base64'))
+}
+await whole('canvas', 'Canvas')
+await whole('changes', 'Changes')
 
 const logo = readFileSync(join(root, 'docs/media/logo.svg'), 'utf8')
 await draw('logo', 40, 40, logo.replace('<svg ', '<svg style="display:block" width="40" height="40" '))

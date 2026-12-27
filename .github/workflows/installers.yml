@@ -1,3 +1,5 @@
+# Makes the installers. For a tag they go to a draft of the release, which a person looks at and
+# publishes. The checksums are made here too.
 name: Installers
 on:
   workflow_dispatch:
@@ -26,9 +28,31 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: harnex-${{ matrix.os }}
+          if-no-files-found: error
           path: |
             desktop/target/release/bundle/**/*.exe
             desktop/target/release/bundle/**/*.dmg
             desktop/target/release/bundle/**/*.deb
             desktop/target/release/bundle/**/*.rpm
             desktop/target/release/bundle/**/*.AppImage
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: made }
+      - run: |
+          mkdir out && find made -type f -exec mv {} out/ \;
+          (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          # What the release says is the part of the changelog about this version.
+          awk -v version="${TAG#v}" '/^## /{on = ($2 == version); next} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release create "$TAG" --draft --verify-tag --title "Harnex ${TAG#v}" --notes-file notes.md out/*

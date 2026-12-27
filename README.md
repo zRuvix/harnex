@@ -2,11 +2,37 @@
 
 **Many agents. One project. You decide what stays.**
 
+[![Download](https://img.shields.io/github/v/release/zRuvix/harnex?label=download&color=f0461f)](https://github.com/zRuvix/harnex/releases/latest) [![Check](https://github.com/zRuvix/harnex/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/zRuvix/harnex/actions/workflows/check.yml) [![MIT license](https://img.shields.io/badge/license-MIT-363636)](LICENSE)
+
+![Four agents on the canvas, two of them connected](docs/media/canvas.png)
+
 Claude Code, Codex, Antigravity, OpenCode, Pi and 16 more, all in one app on your own computer.
 
 There is also one of its own, HarneX Agent, which works with any model you give it. The others are the real programs, each with a chat of its own. Run as many as you like on the same project. They work side by side, each in a copy, and share when it helps: files, pictures and changes go from one to another, on the canvas or in the chat. Whatever they change waits for you, line by line, before it reaches your folder.
 
-## Start it
+## Download
+
+**[Get Harnex for Windows, macOS or Linux](https://github.com/zRuvix/harnex/releases/latest)**. You also need [Git](https://git-scm.com). On Windows the installer needs no administrator.
+
+The files are not signed yet, so Windows may say that it protected your PC: press **More info** and **Run anyway**. Harnex was tried on Windows; macOS and Linux pass the same tests, but have not been used for long. [What is new](CHANGELOG.md).
+
+Closing the window leaves Harnex beside the clock: agents go on, and it is back at once when you press the icon. Out of sight it gives its memory back. A right click on the icon quits it, starts it with your computer, or makes closing really close it. On Linux it closes for real unless you choose otherwise there.
+
+## Agents
+
+Harnex runs the programs you have. For example:
+
+```sh
+npm install -g @anthropic-ai/claude-code
+npm install -g @openai/codex
+npm install -g opencode-ai
+```
+
+It uses the sign-in they already have and never sees your password. Or put in one key for all of them, under Settings. [All programs, and what was tried with each](docs/PROGRAMS.md).
+
+There is also a demo agent. It needs no account and follows a script, so you can try everything first. Write to it `draw a logo`, `run npm test`, `helpers`, `write notes.md: hello` or `open http://localhost:3000`.
+
+## Build it yourself
 
 You need [Node.js](https://nodejs.org) 22 or newer, [Rust](https://rustup.rs) 1.92 or newer, and Git. For pull requests you also need [GitHub's `gh`](https://cli.github.com), signed in.
 
@@ -17,23 +43,9 @@ npm run desktop    # or in a window of its own
 npm run installer  # makes an installer for the system you are on
 ```
 
-On Windows the installer is one file, `desktop/target/release/bundle/nsis/Harnex_0.2.0_x64-setup.exe`. It needs no administrator.
+Installers end up in `desktop/target/release/bundle`.
 
 The desktop window also needs what [Tauri needs on your system](https://v2.tauri.app/start/prerequisites/). On Windows that is the C++ build tools; the web view is there already.
-
-Closing the window leaves Harnex beside the clock: agents go on, and it is back at once when you press the icon. Out of sight it gives its memory back. A right click on the icon quits it, starts it with your computer, or makes closing really close it. On Linux it closes for real unless you choose otherwise there.
-
-Then install one of the programs, or use those you have. For example:
-
-```sh
-npm install -g @anthropic-ai/claude-code
-npm install -g @openai/codex
-npm install -g opencode-ai
-```
-
-Harnex uses the sign-in they already have and never sees your password. Or put in one key for all of them, under Settings. [All programs, and what was tried with each](docs/PROGRAMS.md).
-
-There is also a demo agent. It needs no account and follows a script, so you can try everything first. Write to it `draw a logo`, `run npm test`, `helpers`, `write notes.md: hello` or `open http://localhost:3000`.
 
 `harnex doctor` shows what is on your computer.
 
@@ -49,6 +61,8 @@ The agent that is a part of Harnex. It needs no other program, only a model. Ope
 It looks things up with DuckDuckGo, so searching needs no key. [How it works](docs/ARCHITECTURE.md#harnex-agent).
 
 ## What is in it
+
+![A change of an agent, line by line, with keys to keep it or undo it](docs/media/changes.png)
 
 - **Chats:** one for each agent. See its steps, its plan and its helpers, choose the model, the effort and how freely it works, and stop it at any time.
 - **Canvas:** the same agents as cards. A wire means that two can share. Drag a file onto one to give it to them.

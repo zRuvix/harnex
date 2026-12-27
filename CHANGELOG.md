@@ -1,0 +1,29 @@
+# What is new
+
+## 0.2.0
+
+The first release. Run Claude Code, Codex, Antigravity, OpenCode, Pi and 16 more side by side on one project, and decide line by line what stays.
+
+### Download
+
+| System | File |
+| --- | --- |
+| Windows 10 and 11 | `Harnex_0.2.0_x64-setup.exe` |
+| macOS, Apple silicon | `Harnex_0.2.0_aarch64.dmg` |
+| Debian and Ubuntu | `Harnex_0.2.0_amd64.deb` |
+| Fedora | `Harnex-0.2.0-1.x86_64.rpm` |
+| Other Linux | `Harnex_0.2.0_amd64.AppImage` |
+
+You also need Git. Harnex was tried on Windows. The files for macOS and Linux are built and pass the same tests, but nobody has used them for long yet, so [say what you find](https://github.com/zRuvix/harnex/issues).
+
+The files are not signed yet. Windows may say that it protected your PC: press **More info** and **Run anyway**. On macOS, allow it under **System Settings, Privacy & Security**. `SHA256SUMS.txt` has the checksums.
+
+### What is in it
+
+- **Chats and canvas:** each agent is the real program with a chat of its own. Wire two together and they share files, pictures and changes.
+- **Changes:** everything an agent does waits for you. Keep it, undo parts of it, or send it back with notes on single lines. Then commit it and open the pull request.
+- **HarneX Agent:** an agent of its own for any model: OpenRouter, Anthropic, OpenAI, Google, xAI, Ollama, or any address that speaks their language.
+- **Race:** the same task to up to four agents or models at once, and the best one stays.
+- **Second look:** another model reads a change before you keep it.
+- **Servers:** add a VPS over SSH, and agents build, test and run things there.
+- **In the tray:** close the window and agents go on. Harnex opens in under a second and rests at about 8 MB on Windows.
