@@ -219,7 +219,8 @@ impl Ship {
             return Err(Error::Git("This project is only on this computer. Give it a remote first, with git remote add origin".into()));
         }
         let to = format!("HEAD:refs/heads/{}", now.branch);
-        match in_time(self.git(&["push", "--porcelain", "--set-upstream", &now.remote, &to])).await {
+        // Without --porcelain, which would say why it was turned away where only good news is read.
+        match in_time(self.git(&["push", "--set-upstream", &now.remote, &to])).await {
             Ok(_) => Ok(()),
             Err(Error::Git(why)) if ["non-fast-forward", "fetch first", "[rejected]"].iter().any(|sign| why.contains(sign)) => Err(Error::Git(format!("Somebody else pushed to {} meanwhile. Get that first with git pull, then push again.", now.branch))),
             Err(Error::Git(why)) if why.contains("failed to push") || why.is_empty() => Err(Error::Git(format!("{} did not take it. {why}", now.remote))),

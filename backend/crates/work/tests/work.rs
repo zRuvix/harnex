@@ -302,7 +302,7 @@ async fn files_can_be_looked_at() {
     // What it made is found in its copy, by a short and by a whole path. Outside there is nothing.
     let made = copy.join("shots/one.png");
     assert!(work.find(None, "shots/one.png").is_err());
-    for path in ["shots/one.png", "./shots/one.png", &made.to_string_lossy(), &format!("/{}", made.to_string_lossy().replace('\\', "/")), &project.join("shots/one.png").to_string_lossy()] {
+    for path in ["shots/one.png", "./shots/one.png", &made.to_string_lossy(), &format!("/{}", made.to_string_lossy().replace('\\', "/").trim_start_matches('/')), &project.join("shots/one.png").to_string_lossy()] {
         assert_eq!(fs::read(work.find(Some("a"), path).unwrap()).unwrap(), [0, 1], "{path}");
     }
     assert_eq!(work.find(Some("a"), "old.txt").unwrap(), copy.join("old.txt"));
