@@ -99,6 +99,8 @@ pub struct Engine {
     browser: tokio::sync::Mutex<Option<Arc<Browser>>>,
     /// How many agents are at work right now.
     pub(crate) busy: tokio::sync::watch::Sender<usize>,
+    /// Whether the person put the window away.
+    pub(crate) away: tokio::sync::watch::Sender<bool>,
     opening: tokio::sync::Mutex<()>,
     /// A program that is started already, for the chat the person is about to begin.
     pub(crate) spare: tokio::sync::Mutex<Option<apps::Spare>>,
@@ -128,7 +130,12 @@ pub struct Overview {
 impl Engine {
     pub fn new(config: Config) -> Result<Arc<Self>> {
         let store = Store::open(&config.data)?;
-        Ok(Arc::new(Self { store, config, rooms: Mutex::default(), events: broadcast::channel(4096).0, seq: AtomicU64::new(1), keys: Mutex::default(), browser: tokio::sync::Mutex::default(), busy: tokio::sync::watch::Sender::new(0), opening: tokio::sync::Mutex::default(), spare: tokio::sync::Mutex::default(), terms: Mutex::default(), ways: Mutex::default(), sends: Mutex::default() }))
+        Ok(Arc::new(Self { store, config, rooms: Mutex::default(), events: broadcast::channel(4096).0, seq: AtomicU64::new(1), keys: Mutex::default(), browser: tokio::sync::Mutex::default(), busy: tokio::sync::watch::Sender::new(0), away: tokio::sync::watch::Sender::new(false), opening: tokio::sync::Mutex::default(), spare: tokio::sync::Mutex::default(), terms: Mutex::default(), ways: Mutex::default(), sends: Mutex::default() }))
+    }
+
+    /// While nobody looks, programs that have nothing to do end sooner. They go on where they were when they are needed.
+    pub fn set_away(&self, away: bool) {
+        self.away.send_if_modified(|now| std::mem::replace(now, away) != away);
     }
 
     pub fn events(&self) -> broadcast::Receiver<Arc<Event>> {

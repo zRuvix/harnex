@@ -1,11 +1,49 @@
 //! Where programs are looked for. Windows gives a program the list of folders once, at its start,
 //! so one that is installed later would only be found after a restart. Harnex reads the list anew.
 
-use std::{ffi::OsString, path::PathBuf};
+use std::{collections::HashSet, ffi::OsString, path::PathBuf};
 
 /// A program by its name or its place, also one that came after Harnex was started.
 pub fn find(name: &str) -> Option<PathBuf> {
     which::which_in(name, Some(now()), std::env::current_dir().unwrap_or_default()).ok()
+}
+
+/// All folders in which programs are, read once. To look for twenty programs one by one asks the disk
+/// thousands of times, for every folder and every ending a program can have.
+pub struct Look(Vec<(PathBuf, HashSet<String>)>);
+
+impl Look {
+    pub fn now() -> Self {
+        let mut seen = HashSet::new();
+        let folders: Vec<PathBuf> = std::env::split_paths(&now()).filter(|folder| folder.is_absolute() && seen.insert(folder.clone())).collect();
+        // A slow one, on a network or a disk that sleeps, does not hold up the others.
+        Self(std::thread::scope(|scope| {
+            let reads: Vec<_> = folders.into_iter().map(|folder| scope.spawn(move || {
+                let names = std::fs::read_dir(&folder).map(|all| all.flatten().flat_map(|file| {
+                    let name = plain(&file.file_name().to_string_lossy());
+                    let short = name.rsplit_once('.').map(|(short, _)| short.to_string());
+                    std::iter::once(name).chain(short)
+                }).collect()).unwrap_or_default();
+                (folder, names)
+            })).collect();
+            reads.into_iter().filter_map(|read| read.join().ok()).collect()
+        }))
+    }
+
+    /// The same as `find`, which only has to look where the name is.
+    pub fn find(&self, name: &str) -> Option<PathBuf> {
+        if name.contains(['/', '\\']) {
+            return find(name);
+        }
+        let wanted = plain(name);
+        let folders = std::env::join_paths(self.0.iter().filter(|(_, names)| names.contains(&wanted)).map(|(folder, _)| folder)).ok().filter(|folders| !folders.is_empty())?;
+        which::which_in(name, Some(folders), std::env::current_dir().unwrap_or_default()).ok()
+    }
+}
+
+/// Windows does not tell large letters from small ones.
+fn plain(name: &str) -> String {
+    if cfg!(windows) { name.to_lowercase() } else { name.into() }
 }
 
 #[cfg(not(windows))]
@@ -62,5 +100,9 @@ mod tests {
         let value = |name: &str| (name == "HOME").then(|| r"C:\Me".to_string());
         assert_eq!(filled(r"%HOME%\bin;%NOPE%\x;%HOME%;50%", value), r"C:\Me\bin;%NOPE%\x;C:\Me;50%");
         assert!(find("cmd").is_some() && find("harnex-none").is_none());
+        let look = Look::now();
+        for name in ["cmd", "cmd.exe", "CMD", "git", "node", "npm", "harnex-none", r"C:\Windows\System32\cmd.exe"] {
+            assert_eq!(look.find(name).map(|path| path.to_string_lossy().to_lowercase()), find(name).map(|path| path.to_string_lossy().to_lowercase()), "{name}");
+        }
     }
 }

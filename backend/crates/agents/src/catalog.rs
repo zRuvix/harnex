@@ -1,7 +1,7 @@
 //! Which agents Harnex knows: how each is found, installed, signed in to and started, and what can
 //! be set for it. Everything that differs between them is written down here and nowhere else.
 
-use crate::provider::Format;
+use crate::{path::Look, provider::Format};
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -331,14 +331,23 @@ pub fn harness(id: &str) -> Option<&'static Harness> {
 impl Harness {
     /// Where it is on this computer. `own` is a place the person named, which goes first.
     pub fn find(&self, own: &str) -> Option<PathBuf> {
+        self.find_with(own, crate::find)
+    }
+
+    /// The same for many at once.
+    pub fn find_in(&self, look: &Look, own: &str) -> Option<PathBuf> {
+        self.find_with(own, |name| look.find(name))
+    }
+
+    fn find_with(&self, own: &str, find: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
         if self.is_own() {
             return itself().ok();
         }
         let own = own.trim();
         if !own.is_empty() {
-            return crate::find(own);
+            return find(own);
         }
-        self.programs.iter().find_map(|program| crate::find(program))
+        self.programs.iter().find_map(|program| find(program))
     }
 
     pub fn is_own(&self) -> bool {
@@ -364,9 +373,9 @@ impl Harness {
         self.install_windows.filter(|_| cfg!(windows)).unwrap_or(self.install)
     }
 
-    fn app(&self, own: &str) -> App {
-        let there = self.find(own).is_some();
-        let here = there && (!self.needs_node() || crate::find("node").is_some());
+    fn app(&self, look: &Look, own: &str) -> App {
+        let there = self.find_in(look, own).is_some();
+        let here = there && (!self.needs_node() || look.find("node").is_some());
         let hint = if here { "On this computer".into() } else if there { "Needs Node.js for its adapter".into() } else { self.how_to_get().into() };
         App { id: self.id.into(), name: self.name.into(), icon: self.icon, here, hint, draws: self.draws, off: false }
     }
@@ -379,8 +388,8 @@ pub(crate) fn itself() -> std::io::Result<PathBuf> {
 
 /// Everything Harnex could connect, those that are on this computer first. `own` knows the places
 /// the person named.
-pub fn apps(own: impl Fn(&str) -> String) -> Vec<App> {
-    let mut apps: Vec<App> = HARNESSES.iter().map(|harness| harness.app(&own(harness.id))).collect();
+pub fn apps(look: &Look, own: impl Fn(&str) -> String) -> Vec<App> {
+    let mut apps: Vec<App> = HARNESSES.iter().map(|harness| harness.app(look, &own(harness.id))).collect();
     apps.push(App { id: DEMO.into(), name: "Demo agent".into(), icon: "cpu", here: true, hint: "Follows a script, needs no account".into(), draws: true, off: false });
     apps.sort_by_key(|app| !app.here);
     apps
@@ -402,7 +411,7 @@ mod tests {
 
     #[test]
     fn the_demo_agent_is_always_there() {
-        assert!(apps(|_| String::new()).iter().any(|app| app.id == DEMO && app.here));
+        assert!(apps(&Look::now(), |_| String::new()).iter().any(|app| app.id == DEMO && app.here));
     }
 
     #[test]

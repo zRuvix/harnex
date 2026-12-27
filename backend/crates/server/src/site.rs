@@ -23,7 +23,9 @@ pub(crate) async fn serve(uri: Uri) -> Response {
     };
     // Built files carry a fingerprint in their name, so they never change. The page itself does.
     let keep = if path.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
-    ([(header::CONTENT_TYPE, mime(path)), (header::CACHE_CONTROL, keep), (header::CONTENT_SECURITY_POLICY, POLICY), (header::X_CONTENT_TYPE_OPTIONS, "nosniff"), (header::REFERRER_POLICY, "no-referrer")], Body::from(file.data.into_owned())).into_response()
+    // What the page asks for first is on its way before the page can ask.
+    let soon = (path == "index.html").then_some([(header::LINK, "</api/hello>; rel=preload; as=fetch; crossorigin")]);
+    (soon, [(header::CONTENT_TYPE, mime(path)), (header::CACHE_CONTROL, keep), (header::CONTENT_SECURITY_POLICY, POLICY), (header::X_CONTENT_TYPE_OPTIONS, "nosniff"), (header::REFERRER_POLICY, "no-referrer")], Body::from(file.data.into_owned())).into_response()
 }
 
 fn mime(path: &str) -> &'static str {

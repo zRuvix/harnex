@@ -110,11 +110,12 @@ async fn room(app: &App, id: &str) -> Result<Arc<Room>, Failed> {
 
 /// What the app needs before anything is open.
 async fn hello(State(app): State<App>) -> Answer {
-    let found = tokio::task::spawn_blocking({ let engine = app.engine.clone(); move || (engine.apps(), harnex_browser::find().is_some()) }).await.unwrap_or_default();
+    let early = app.found.lock().unwrap().take().filter(|(since, _)| since.elapsed().as_secs() < 30);
+    let found = early.map_or_else(crate::look, |(_, look)| look).await.map_err(|why| Error::No(why.to_string()))?;
     give(json!({
         "name": "Harnex",
         "version": env!("CARGO_PKG_VERSION"),
-        "apps": found.0,
+        "apps": app.engine.apps(&found.0),
         "browser": found.1,
         "projects": app.engine.overview()?,
         "mainApp": app.engine.main_app(),

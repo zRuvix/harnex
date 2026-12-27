@@ -2,13 +2,13 @@
 
 use std::path::PathBuf;
 
-/// `HARNEX_BROWSER` first, then the usual names and places.
+/// `HARNEX_BROWSER` first, then the usual places and names. A place is one look, and a name is many.
 pub fn find() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("HARNEX_BROWSER") {
         return Some(PathBuf::from(path)).filter(|path| path.exists());
     }
     let named = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser", "chrome", "msedge"];
-    named.iter().find_map(|name| which::which(name).ok()).or_else(|| places().into_iter().find(|path| path.exists()))
+    places().into_iter().find(|path| path.exists()).or_else(|| named.iter().find_map(|name| which::which(name).ok()))
 }
 
 fn places() -> Vec<PathBuf> {

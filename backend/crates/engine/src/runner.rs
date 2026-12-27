@@ -24,6 +24,8 @@ use tokio::{
 const IDLE: Duration = Duration::from_secs(15 * 60);
 /// One that was started because somebody looked at its chat, and then got nothing to do, sooner.
 const UNUSED: Duration = Duration::from_secs(4 * 60);
+/// Or when nobody looks at Harnex.
+const AWAY: Duration = Duration::from_secs(90);
 
 /// Something for an agent to do or to know.
 #[derive(Clone, Debug)]
@@ -221,8 +223,9 @@ impl Worker {
 
     /// Waits for something to do. False when there will be nothing more.
     async fn rest(&mut self, jobs: &mut mpsc::UnboundedReceiver<Job>) -> bool {
+        let mut away = self.room.engine.away.subscribe();
         while self.queue.is_empty() {
-            let long = if self.live.as_ref().is_some_and(|live| !live.used) { UNUSED } else { IDLE };
+            let long = if *away.borrow_and_update() { AWAY } else if self.live.as_ref().is_some_and(|live| !live.used) { UNUSED } else { IDLE };
             let soon = self.soon.clone();
             tokio::select! {
                 biased;
@@ -231,6 +234,7 @@ impl Worker {
                     None => return false,
                 },
                 () = soon.notified() => self.wake(jobs).await,
+                Ok(()) = away.changed(), if self.live.is_some() => {}
                 () = tokio::time::sleep(long), if self.live.is_some() => self.close().await,
             }
         }

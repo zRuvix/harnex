@@ -71,7 +71,7 @@ fn show(address: &str) {
 
 fn doctor() {
     println!("Agents");
-    for app in harnex_agents::apps(|_| String::new()) {
+    for app in harnex_agents::apps(&harnex_agents::Look::now(), |_| String::new()) {
         println!("  {} {:<16} {}", if app.here { "+" } else { "-" }, app.name, app.hint);
     }
     println!("Browser\n  {}", harnex_browser::find().map_or("- None. Install Chrome, Edge or Chromium".into(), |path| format!("+ {}", path.display())));

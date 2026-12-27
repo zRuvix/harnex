@@ -280,11 +280,11 @@ impl Engine {
 
     /// Every program Harnex can connect, with how it is set.
     pub fn harnesses(&self) -> Vec<Shown> {
-        let private = self.private();
-        HARNESSES.iter().flat_map(|known| std::iter::once(known.id.to_string()).chain(self.more(known.id).into_iter().map(|one| one.id)).map(|app| self.show(&app, known, &private)).collect::<Vec<_>>()).collect()
+        let (private, look) = (self.private(), harnex_agents::Look::now());
+        HARNESSES.iter().flat_map(|known| std::iter::once(known.id.to_string()).chain(self.more(known.id).into_iter().map(|one| one.id)).map(|app| self.show(&app, known, &private, &look)).collect::<Vec<_>>()).collect()
     }
 
-    fn show(&self, app: &str, known: &Harness, private: &Private) -> Shown {
+    fn show(&self, app: &str, known: &Harness, private: &Private, look: &harnex_agents::Look) -> Shown {
         let setup = self.setup(app);
         // Whoever looks at the app sees that a key is there, and not what it is.
         let env: Vec<Value> = setup.env.iter().map(|(name, value)| if is_secret(name) { json!({ "name": name, "hidden": true }) } else { json!({ "name": name, "value": value }) }).collect();
@@ -298,7 +298,7 @@ impl Engine {
             updates: known.can_update(),
             told: self.told(app),
             plan: self.store.setting(&format!("plan:{app}")).ok().flatten(),
-            program: known.find(&setup.program),
+            program: known.find_in(look, &setup.program),
             install: known.how_to_get(),
             sign_in: known.sign_in,
             docs: known.docs,
@@ -349,7 +349,7 @@ impl Engine {
         if setup.off != before.off {
             self.switch(app, setup.off);
         }
-        Ok(self.show(app, known, &private))
+        Ok(self.show(app, known, &private, &harnex_agents::Look::now()))
     }
 
     /// Its agents end what they do, and their programs too. What they had to do waits until it is on again.
@@ -456,8 +456,8 @@ impl Engine {
     }
 
     /// Everything that could be connected. Those that are here come first.
-    pub fn apps(&self) -> Vec<harnex_agents::App> {
-        let all = harnex_agents::apps(|app| self.store.setting::<Setup>(&format!("app:{app}")).ok().flatten().map(|setup| setup.program).unwrap_or_default());
+    pub fn apps(&self, look: &harnex_agents::Look) -> Vec<harnex_agents::App> {
+        let all = harnex_agents::apps(look, |app| self.store.setting::<Setup>(&format!("app:{app}")).ok().flatten().map(|setup| setup.program).unwrap_or_default());
         let ready = self.has_models();
         let mut all: Vec<_> = all.into_iter().map(|app| if app.id == harnex_agents::OWN && !ready { harnex_agents::App { here: false, hint: "Add an endpoint in Settings".into(), ..app } } else { app }).collect();
         all.sort_by_key(|app| !app.here);
@@ -531,7 +531,7 @@ impl Engine {
             all.push(Named { id: id.clone(), name });
         }
         self.store.save_setting(&format!("accounts:{}", known.id), &all)?;
-        Ok(self.show(&id, known, &self.private()))
+        Ok(self.show(&id, known, &self.private(), &harnex_agents::Look::now()))
     }
 
     /// Takes an account away again, with the sign-in Harnex kept for it.
@@ -590,7 +590,7 @@ impl Engine {
             let told = Told { version, account, looked_up: if old { now() } else { before.looked_up }, latest: latest.unwrap_or(before.latest), at: now() };
             self.store.save_setting(&format!("told:{app}"), &told)?;
         }
-        Ok(self.show(app, known, &self.private()))
+        Ok(self.show(app, known, &self.private(), &harnex_agents::Look::now()))
     }
 
     /// Asks a program how much of the plan is used. Not more often than every minute.
@@ -607,7 +607,7 @@ impl Engine {
                 self.store.save_setting(&key, &Plan { at: now(), limits })?;
             }
         }
-        Ok(self.show(app, known, &self.private()))
+        Ok(self.show(app, known, &self.private(), &harnex_agents::Look::now()))
     }
 
     /// Gets the newest version of one program. All its accounts use the same one.

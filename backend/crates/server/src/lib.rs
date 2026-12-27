@@ -34,6 +34,18 @@ pub(crate) struct App {
     pub engine: Arc<Engine>,
     pub key: Arc<str>,
     pub port: u16,
+    /// What is on this computer, looked up before the app is there to ask. Only the first answer comes from here, and only
+    /// when it is asked for soon: Harnex may wait in the tray for hours before anybody opens it.
+    pub found: Early,
+}
+
+/// Where programs are, and whether there is a browser. What the person set is not in it: that can change at any time.
+pub(crate) type Found = (harnex_agents::Look, bool);
+/// Since when it is looked for, and what comes of it.
+type Early = Arc<std::sync::Mutex<Option<(std::time::Instant, JoinHandle<Found>)>>>;
+
+pub(crate) fn look() -> JoinHandle<Found> {
+    tokio::task::spawn_blocking(|| (harnex_agents::Look::now(), harnex_browser::find().is_some()))
 }
 
 pub struct Running {
@@ -75,18 +87,37 @@ pub fn data_folder() -> PathBuf {
     }
 }
 
+/// The same port as last time, when it is free. To a browser another port is another site, for which
+/// it would read and prepare all of the app again at every start.
+async fn listen(options: &Options) -> anyhow::Result<(TcpListener, u16)> {
+    let note = options.data.join("port");
+    let last = if options.port == 0 { std::fs::read_to_string(&note).ok().and_then(|port| port.trim().parse::<u16>().ok()).filter(|port| *port >= 1024) } else { None };
+    let listener = match last {
+        Some(port) => TcpListener::bind(("127.0.0.1", port)).await.ok(),
+        None => None,
+    };
+    let listener = match listener {
+        Some(listener) => listener,
+        None => TcpListener::bind(("127.0.0.1", options.port)).await?,
+    };
+    let port = listener.local_addr()?.port();
+    if options.port == 0 && last != Some(port) && let Err(why) = std::fs::write(&note, port.to_string()) {
+        tracing::warn!("The port is not remembered: {why}");
+    }
+    Ok((listener, port))
+}
+
 pub async fn start(options: Options) -> anyhow::Result<Running> {
     std::fs::create_dir_all(&options.data)?;
     let lock = std::fs::File::create(options.data.join("in-use"))?;
     if lock.try_lock().is_err() {
         anyhow::bail!("Harnex is running already. Close the other one first, or start this one with another --data folder.");
     }
-    let listener = TcpListener::bind(("127.0.0.1", options.port)).await?;
-    let port = listener.local_addr()?.port();
+    let (listener, port) = listen(&options).await?;
     let engine = Engine::new(Config { data: options.data, port, program: options.program, browser_window: options.browser_window, ssh: options.ssh })?;
     engine.watch_for_alerts();
     let key = new_key(24);
-    let app = App { engine: engine.clone(), key: key.as_str().into(), port };
+    let app = App { engine: engine.clone(), key: key.as_str().into(), port, found: Arc::new(std::sync::Mutex::new(Some((std::time::Instant::now(), look())))) };
     let inside = Router::new()
         .nest("/api", api::routes())
         .route("/api/events", any(live::events))
@@ -109,4 +140,24 @@ pub async fn start(options: Options) -> anyhow::Result<Running> {
         }
     });
     Ok(Running { engine, port, key, stop, _lock: lock, task })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_port_stays_the_same_while_it_is_free() {
+        let data = tempfile::tempdir().unwrap();
+        let options = |port| Options { data: data.path().into(), port, program: PathBuf::new(), browser_window: false, ssh: None };
+        let (first, port) = listen(&options(0)).await.unwrap();
+        // Somebody else has it, so there is another one, and that is the one to come back to.
+        let (second, other) = listen(&options(0)).await.unwrap();
+        assert_ne!(port, other);
+        drop((first, second));
+        assert_eq!(listen(&options(0)).await.unwrap().1, other);
+        // What the person asks for is not remembered.
+        assert_eq!(listen(&options(port)).await.unwrap().1, port);
+        assert_eq!(listen(&options(0)).await.unwrap().1, other);
+    }
 }
