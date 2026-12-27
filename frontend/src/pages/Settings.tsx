@@ -19,6 +19,7 @@ const PARTS: { id: string; name: string; icon: IconName }[] = [
   { id: 'look', name: 'Look and motion', icon: 'palette' },
   { id: 'canvas', name: 'Canvas', icon: 'sort' },
   { id: 'told', name: 'What you hear about', icon: 'bell' },
+  { id: 'discord', name: 'Discord', icon: 'user' },
   { id: 'keys', name: 'Keys', icon: 'keyboard' },
 ]
 
@@ -33,7 +34,7 @@ export function Settings() {
       <section key={part + (program ?? '')} className="settings-main"><div className="narrow">
         {part === 'programs' ? <Programs /> : part === 'provider' ? <ProviderPage /> : part === 'servers' ? <Servers /> : <>
           <h1>{name}</h1>
-          {part === 'look' && <Look />}{part === 'canvas' && <Board />}{part === 'agents' && <Agents />}{part === 'browser' && <Web />}{part === 'told' && <Told />}{part === 'keys' && <Keys />}
+          {part === 'look' && <Look />}{part === 'canvas' && <Board />}{part === 'agents' && <Agents />}{part === 'browser' && <Web />}{part === 'told' && <Told />}{part === 'discord' && <Discord />}{part === 'keys' && <Keys />}
         </>}
       </div></section>
     </div>
@@ -91,6 +92,14 @@ function Told() {
   const about = leave === 'denied' ? 'This browser says no to it. Allow notifications for this page in its settings.' : 'You get a notification when you look at another window. Press it to get to the chat.'
   const change = async (on: boolean) => { if (on && leave === 'default') setLeave(await askLeave()); set({ tell: { ...tell, outside: on } }) }
   return <><Row name="Also outside of Harnex" about={about}><Toggle on={outside} label="Also outside of Harnex" onChange={(on) => void change(on)} /></Row>{row('ask', 'An agent has a question', 'It comes up on every page, with the answers beside it.')}{row('done', 'An agent is done', 'With an answer or with a task. A short line at the bottom that goes away by itself.')}{row('change', 'Something to review', 'A number on Changes and on the bell.')}</>
+}
+function Discord() {
+  const discord = useStore((state) => state.discord)
+  return <>
+    <Row name="Show on Discord" about="What you do in Harnex and how many agents are at work, below your name. Everybody who sees you there sees it."><Toggle on={discord.on} label="Show on Discord" onChange={(on) => set({ discord: { ...discord, on } })} /></Row>
+    {discord.on && <Row name="Name of the project" about="It says which project you are in as well."><Toggle on={discord.project} label="Name of the project" onChange={(project) => set({ discord: { ...discord, project } })} /></Row>}
+    <p className="soft setting-text">What is written in chats, tasks and files is never shown. Discord has to be open on this computer.</p>
+  </>
 }
 
 const KEYS: { name: string; keys: [string, string][] }[] = [

@@ -82,6 +82,8 @@ export interface State {
   size: number
   /** What the person wants to be told about. */
   tell: { /** Also while another window is in front. */ outside: boolean; ask: boolean; done: boolean; change: boolean }
+  /** Whether Discord shows what goes on, and the name of the project with it. */
+  discord: { on: boolean; project: boolean }
   /** What the person wrote to lines of a change and has not sent yet. */
   notes: Record<string, LineNote[]>
   agents: Agent[]
@@ -159,7 +161,7 @@ export interface State {
 const wide = typeof innerWidth === 'undefined' || innerWidth > 900
 
 let state: State = {
-  page: 'chat', one: ATLAS.agents[0].id, project: ATLAS.id, listed: 0, changes: ATLAS.changes, files: ATLAS.files ?? [], file: null, place: null, facts: ATLAS.facts ?? [], tabs: [], watched: null, turns: {}, trouble: null, away: false, change: null, find: false, needs: false, planBox: null, calm: false, size: 1, tell: { outside: true, ask: true, done: true, change: true }, notes: {},
+  page: 'chat', one: ATLAS.agents[0].id, project: ATLAS.id, listed: 0, changes: ATLAS.changes, files: ATLAS.files ?? [], file: null, place: null, facts: ATLAS.facts ?? [], tabs: [], watched: null, turns: {}, trouble: null, away: false, change: null, find: false, needs: false, planBox: null, calm: false, size: 1, tell: { outside: true, ask: true, done: true, change: true }, discord: { on: false, project: false }, notes: {},
   agents: ATLAS.agents, tasks: ATLAS.tasks, nodes: ATLAS.nodes, wires: ATLAS.wires, logs: ATLAS.logs, talk: ATLAS.talk,
   mood: {},
   says: {},
