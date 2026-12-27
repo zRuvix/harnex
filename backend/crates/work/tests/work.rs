@@ -320,3 +320,16 @@ async fn files_can_be_looked_at() {
     assert!(work.kept_parts(&[]).await.unwrap().is_empty());
     assert_eq!(paths(work.tree().await.unwrap()).len(), 4);
 }
+
+#[tokio::test]
+async fn the_same_files_are_the_same_change() {
+    let (_folder, work, _project) = start().await;
+    let copy = work.prepare("a").await.unwrap();
+    fs::write(copy.join("a.txt"), TEXT.replace("two", "2")).unwrap();
+    let first = work.collect("a").await.unwrap();
+    // The time is a part of a state, in whole seconds.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    assert_eq!(work.collect("a").await.unwrap(), first);
+    fs::write(copy.join("a.txt"), TEXT.replace("two", "3")).unwrap();
+    assert_ne!(work.collect("a").await.unwrap(), first);
+}

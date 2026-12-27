@@ -34,7 +34,7 @@ jobs:
             desktop/target/release/bundle/**/*.dmg
             desktop/target/release/bundle/**/*.deb
             desktop/target/release/bundle/**/*.rpm
-            desktop/target/release/bundle/**/*.AppImage
+            desktop/target/release/bundle/**/Harnex*.AppImage
   draft:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build

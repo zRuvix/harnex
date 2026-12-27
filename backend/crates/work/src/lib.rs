@@ -238,7 +238,16 @@ impl Work {
         if head == base {
             return Ok(None);
         }
-        self.git(["update-ref", &format!("refs/harnex/head/{agent}"), &head]).await?;
+        // The time is in the name of a state. The same files on the same ground are still the same change.
+        let last = format!("refs/harnex/head/{agent}");
+        if let Some(before) = self.named(&last).await {
+            let what = async |state: &str| self.word(["rev-parse", &format!("{state}^{{tree}}"), &format!("{state}^")]).await.ok();
+            let (old, new) = (what(&before).await, what(&head).await);
+            if old.is_some() && old == new {
+                return Ok(Some((base, before)));
+            }
+        }
+        self.git(["update-ref", &last, &head]).await?;
         Ok(Some((base, head)))
     }
 
