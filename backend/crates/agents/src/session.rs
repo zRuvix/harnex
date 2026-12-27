@@ -145,6 +145,9 @@ pub struct Opened {
     pub knows_rules: bool,
     /// What can be chosen in it, as it is set now.
     pub options: Vec<Opt>,
+    /// The same as it was before anybody chose, which is how the program is by itself. Nothing for an
+    /// old conversation: that comes with what was chosen in it.
+    pub usual: Vec<Opt>,
 }
 
 pub struct Link {
@@ -242,7 +245,7 @@ impl Link {
                 match answer {
                     Ok(answer) => {
                         let options = self.choose(old, &answer, may).await;
-                        return Ok(Opened { session: old.into(), resumed: true, knows_rules, options });
+                        return Ok(Opened { session: old.into(), resumed: true, knows_rules, options, usual: vec![] });
                     }
                     Err(why @ (Error::Gone(_) | Error::SignIn)) => return Err(why),
                     Err(why) => tracing::info!("Could not go on with the old conversation: {why}"),
@@ -253,7 +256,7 @@ impl Link {
         let id = answer["sessionId"].as_str().ok_or_else(|| Error::Said("It opened no conversation".into()))?.to_string();
         self.main.lock().unwrap().clone_from(&id);
         let options = self.choose(&id, &answer, may).await;
-        Ok(Opened { session: id, resumed: false, knows_rules, options })
+        Ok(Opened { session: id, resumed: false, knows_rules, options, usual: read_options(&answer) })
     }
 
     /// Asks to be let in. Some want to be told which of their ways to sign in counts, even when the

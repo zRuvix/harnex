@@ -253,14 +253,15 @@ impl Engine {
         Ok((Link::start(launch, folder, heard).await?, incoming))
     }
 
-    /// Remembers what came of a start, for the page of that program.
+    /// Remembers what came of a start, for the page of that program and for new chats with it. What
+    /// somebody chose for one chat is not in it, or every other chat would seem to have it too.
     pub(crate) fn saw(&self, app: &str, opened: &std::result::Result<Opened, harnex_agents::Error>) -> Seen {
         let before = self.seen(app).unwrap_or_default();
         let mut seen = Seen { at: now(), ..Seen::default() };
         match opened {
             Ok(opened) => {
                 seen.state = "ready".into();
-                seen.options.clone_from(&opened.options);
+                seen.options = as_usual(opened, before.options);
             }
             Err(why) => {
                 seen.state = if matches!(why, harnex_agents::Error::SignIn) { "signIn" } else { "broken" }.into();
@@ -671,3 +672,31 @@ impl Engine {
     }
 }
 
+/// What a program lets people choose, set the way it is by itself.
+fn as_usual(opened: &Opened, before: Vec<Opt>) -> Vec<Opt> {
+    if !opened.usual.is_empty() {
+        return opened.usual.clone();
+    }
+    // An old conversation knows which models there are now, but not which one is usual.
+    let mut options = opened.options.clone();
+    for option in &mut options {
+        if let Some(old) = before.iter().find(|old| old.id == option.id && option.choices.iter().any(|choice| choice.value == old.value)) {
+            option.value.clone_from(&old.value);
+        }
+    }
+    options
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_one_chat_chose_is_not_usual() {
+        let opt = |value: &str| Opt { id: "model".into(), name: "Model".into(), kind: "model".into(), value: value.into(), choices: ["small", "large"].map(|one| harnex_agents::Pick { value: one.into(), name: one.into(), about: String::new() }).into() };
+        let opened = |usual: Vec<Opt>| Opened { session: "s".into(), resumed: usual.is_empty(), knows_rules: false, options: vec![opt("large")], usual };
+        assert_eq!(as_usual(&opened(vec![opt("small")]), vec![])[0].value, "small", "a new chat that chose the large one");
+        assert_eq!(as_usual(&opened(vec![]), vec![opt("small")])[0].value, "small", "an old one that comes with its own");
+        assert_eq!(as_usual(&opened(vec![]), vec![opt("gone")])[0].value, "large", "what was usual is not there any more");
+    }
+}
