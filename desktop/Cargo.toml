@@ -24,14 +24,17 @@ harnex-server = { path = "../backend/crates/server" }
 anyhow = "1"
 open = "5"
 serde_json = "1"
-tauri = { version = "2", features = ["webview-data-url"] }
+tauri = { version = "2", features = ["tray-icon", "webview-data-url"] }
+tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.9"
+webview2-com = "0.39"
+windows-core = "0.62"
 winreg = "0.56"
 
 [target.'cfg(not(windows))'.dependencies]

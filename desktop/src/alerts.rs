@@ -26,6 +26,20 @@ pub fn prepare(data: &std::path::Path) {
 #[cfg(not(windows))]
 pub fn prepare(_: &std::path::Path) {}
 
+/// Says something that leads nowhere.
+#[cfg(windows)]
+pub fn note(title: &str, text: &str) {
+    if let Err(why) = tauri_winrt_notification::Toast::new(ID).title(title).text1(text).show() {
+        tracing::warn!("No notification: {why}");
+    }
+}
+#[cfg(not(windows))]
+pub fn note(title: &str, text: &str) {
+    if let Err(why) = notify_rust::Notification::new().appname("Harnex").summary(title).body(text).show() {
+        tracing::warn!("No notification: {why}");
+    }
+}
+
 /// Shows it. Pressing it leads to the chat of whoever called.
 #[cfg(windows)]
 pub fn show(app: &AppHandle, project: &str, alert: &Alert) {
@@ -57,6 +71,10 @@ pub fn show(app: &AppHandle, project: &str, alert: &Alert) {
 
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 fn open(app: &AppHandle, to: &serde_json::Value) {
+    // A window that has to be made first hears of it when its page is there.
+    if app.get_webview_window("main").is_none() {
+        *crate::NEXT.lock().unwrap() = Some(to.to_string());
+    }
     crate::show(app);
     if let Some(window) = app.get_webview_window("main") {
         // As JSON it is a value in any script, whatever is in it.

@@ -8,6 +8,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod alerts;
+mod tray;
 
 use harnex_core::{Change, Said};
 use harnex_server::{Options, Running, data_folder, start};
@@ -17,6 +18,12 @@ use tauri::{AppHandle, Manager, RunEvent, Theme, UserAttentionType, WebviewUrl, 
 
 /// A Mac keeps the three lights people know. Everywhere else the page draws the keys.
 const OWN_KEYS: bool = !cfg!(target_os = "macos");
+
+/// Says that nobody asked for the window yet.
+const HIDDEN: &str = "--hidden";
+
+/// The chat a new window begins with, as JSON.
+static NEXT: Mutex<Option<String>> = Mutex::new(None);
 
 /// Filled while Harnex runs, and taken when it ends.
 struct Harnex(Mutex<Option<Running>>);
@@ -31,60 +38,86 @@ fn main() -> anyhow::Result<()> {
     }
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_env("HARNEX_LOG").unwrap_or_else(|_| "warn".into())).with_writer(std::io::stderr).init();
 
+    // The server does not wait for the window, and the window not for the server.
+    let ssh = std::env::var_os("HARNEX_SSH").map(Into::into);
+    let options = Options { data: data_folder(), port: 0, program: std::env::current_exe()?, browser_window: false, ssh };
+    let starts = tauri::async_runtime::spawn(start(options));
+    let mut starts = Some(starts);
+
     let app = tauri::Builder::default()
         // Whoever starts it twice gets the window that is there.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
-        .setup(|app| {
-            alerts::prepare(&data_folder());
-            let options = Options { data: data_folder(), port: 0, program: std::env::current_exe()?, browser_window: false, ssh: std::env::var_os("HARNEX_SSH").map(Into::into) };
-            let running = match tauri::async_runtime::block_on(start(options)) {
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![HIDDEN])))
+        .on_window_event(tray::heard)
+        .setup(move |app| {
+            std::thread::spawn(|| alerts::prepare(&data_folder()));
+            let running = match tauri::async_runtime::block_on(starts.take().expect("it is set up once"))? {
                 Ok(running) => running,
                 Err(why) => return Ok(sorry(app.handle(), &why.to_string())?),
             };
-            let home = running.address().parse::<tauri::Url>()?;
             let port = running.port;
             if OWN_KEYS {
                 let may = ["minimize", "toggle-maximize", "internal-toggle-maximize", "is-maximized", "close", "start-dragging"];
                 let keys = CapabilityBuilder::new("window-keys").local(false).remote(format!("http://127.0.0.1:{port}")).window("main");
                 app.add_capability(may.iter().fold(keys, |keys, one| keys.permission(format!("core:window:allow-{one}"))))?;
             }
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(home))
-                .title("Harnex")
-                .inner_size(1440.0, 900.0)
-                .min_inner_size(760.0, 560.0)
-                .center()
-                .theme(Some(Theme::Dark))
-                .background_color(Color(0, 0, 0, 255))
-                // Files that are dropped on the window go to the page.
-                .disable_drag_drop_handler()
-                // The page draws the bar and its keys. It has to know that it should.
-                .decorations(!OWN_KEYS)
-                .initialization_script(format!("window.harnexWindow = {OWN_KEYS}"))
-                // Links lead to the browser the person uses.
-                .on_new_window(|url, _| {
-                    if matches!(url.scheme(), "http" | "https") && let Err(why) = open::that_detached(url.as_str()) {
-                        tracing::warn!("The browser did not open: {why}");
-                    }
-                    NewWindowResponse::Deny
-                })
-                // The window shows Harnex and nothing else.
-                .on_navigation(move |url| url.scheme() == "blob" || (url.host_str() == Some("127.0.0.1") && url.port() == Some(port)))
-                .build()?;
             call_when_asked(app.handle().clone(), &running);
             app.manage(Harnex(Mutex::new(Some(running))));
+            // It was started with the computer: it waits in the tray until somebody wants it.
+            if !std::env::args().any(|word| word == HIDDEN) {
+                open_window(app.handle())?;
+            }
+            if let Err(why) = tray::build(app.handle()) {
+                tracing::warn!("There is no tray, so closing the window ends Harnex: {why}");
+                show(app.handle());
+            }
             Ok(())
         })
         .build(tauri::generate_context!())?;
 
-    app.run(|app, event| {
-        if let RunEvent::Exit = event {
+    app.run(|app, event| match event {
+        // The last window is gone, and Harnex stays in the tray.
+        RunEvent::ExitRequested { code: None, api, .. } if tray::stays(app) => api.prevent_exit(),
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => show(app),
+        RunEvent::Exit => {
             // Agents are programs of their own. They end with the window.
             let running = app.try_state::<Harnex>().and_then(|harnex| harnex.0.lock().ok()?.take());
             if let Some(running) = running {
                 tauri::async_runtime::block_on(running.end());
             }
         }
+        _ => {}
     });
+    Ok(())
+}
+
+/// The window with Harnex in it. It is made again when it was put away for long.
+fn open_window(app: &AppHandle) -> anyhow::Result<()> {
+    let Some((home, port)) = app.state::<Harnex>().0.lock().ok().and_then(|running| running.as_ref().map(|running| (running.address(), running.port))) else { return Ok(()) };
+    let home = home.parse::<tauri::Url>()?;
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::External(home))
+        .title("Harnex")
+        .inner_size(1440.0, 900.0)
+        .min_inner_size(760.0, 560.0)
+        .center()
+        .theme(Some(Theme::Dark))
+        .background_color(Color(0, 0, 0, 255))
+        // Files that are dropped on the window go to the page.
+        .disable_drag_drop_handler()
+        // The page draws the bar and its keys. It has to know that it should.
+        .decorations(!OWN_KEYS)
+        .initialization_script(format!("window.harnexWindow = {OWN_KEYS}; window.harnexOpen = {}", NEXT.lock().unwrap().take().unwrap_or_else(|| "null".into())))
+        // Links lead to the browser the person uses.
+        .on_new_window(|url, _| {
+            if matches!(url.scheme(), "http" | "https") && let Err(why) = open::that_detached(url.as_str()) {
+                tracing::warn!("The browser did not open: {why}");
+            }
+            NewWindowResponse::Deny
+        })
+        // The window shows Harnex and nothing else.
+        .on_navigation(move |url| url.scheme() == "blob" || (url.host_str() == Some("127.0.0.1") && url.port() == Some(port)))
+        .build()?;
     Ok(())
 }
 
@@ -98,11 +131,7 @@ fn sorry(app: &AppHandle, why: &str) -> anyhow::Result<()> {
 }
 
 fn show(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    tray::bring_back(app);
 }
 
 /// An agent waits for an answer while the person looks at something else: the taskbar says so,
@@ -113,7 +142,7 @@ fn call_when_asked(app: AppHandle, running: &Running) {
         loop {
             match events.recv().await {
                 Ok(event) => {
-                    let away = || app.get_webview_window("main").is_some_and(|window| !window.is_focused().unwrap_or(true));
+                    let away = || app.get_webview_window("main").is_none_or(|window| !window.is_focused().unwrap_or(true));
                     if let Change::Alert(alert) = &event.change && away() && engine.tell_about().outside {
                         alerts::show(&app, &event.project, alert);
                     }
