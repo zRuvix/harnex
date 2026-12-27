@@ -17,6 +17,7 @@ Harnex runs programs that act on their own. This says what it does about that, a
 - **Endpoints get their own key and no other.** A new address or another way to speak to it needs the key again, so a saved one is never sent somewhere else. Without `https` only addresses on this computer or in your own network are taken.
 - **HarneX Agent stays on the open web.** Its tool for pages does not open this computer, your network or the addresses where cloud servers keep their keys.
 - **Plans are asked for, not looked up.** To show how much of a plan is used, Harnex asks the program itself. It never reads the files a program keeps its sign-in in.
+- **Discord hears nothing unless you turn it on.** Then it shows which part of Harnex you are in, like the chat or the changes, and how many agents are at work on which programs. The name of the project is a switch of its own. It never gets what is written in chats, tasks or files.
 - **Loops end.** A message goes through 12 agents at the most, and each agent has a limit of tokens for the day.
 
 ## What Harnex does not do

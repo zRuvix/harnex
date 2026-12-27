@@ -1,5 +1,10 @@
 # What is new
 
+## Next
+
+- **Discord:** turn it on under Settings, Discord, and your status shows what you do in Harnex and how many agents are at work. The name of the project is a switch of its own.
+- **Look:** the accent color is a light orange.
+
 ## 0.2.0
 
 The first release. Run Claude Code, Codex, Antigravity, OpenCode, Pi and 16 more side by side on one project, and decide line by line what stays.

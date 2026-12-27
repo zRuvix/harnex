@@ -9,7 +9,8 @@ All of it is under `/api`, on this computer only. The app sends a cookie that it
 | `GET /hello` | version, agents it knows, whether there is a browser, and all projects |
 | `GET /folders?path=` | folders in a folder, to choose a project |
 | `GET /folders/near` | projects it finds on this computer, the last used first |
-| `PUT /settings` | `zone` in minutes from Greenwich, `stopAtLimit`, `mainApp`, `atOnce`, `browserWindow`, `folded` (projects whose chats are put away in the list), `sizes` (how wide the side panels are and how high the terminals, by name), `tell` with `outside`, `ask`, `done`, `change` |
+| `PUT /settings` | `zone` in minutes from Greenwich, `stopAtLimit`, `mainApp`, `atOnce`, `browserWindow`, `folded` (projects whose chats are put away in the list), `sizes` (how wide the side panels are and how high the terminals, by name), `tell` with `outside`, `ask`, `done`, `change`, `discord` with `on` and `project` (whether Discord shows its name) |
+| `PUT /here` | `doing`, `project`, `agent`: where the person is in the app. Only used for Discord |
 | `GET /harnesses` | the programs with their settings, the providers it knows, the shared one, and `endpoints`. Keys are never in it |
 | `PUT /harnesses/{app}` | any of `program`, `args`, `env`, `knobs`, `options`, `helpers`, `shared`, `off`. While it is `off` nothing starts it, and its agents keep what they have to do |
 | `POST /harnesses/{app}/look` | asks it for its version and who is signed in, and looks whether there is a newer one |

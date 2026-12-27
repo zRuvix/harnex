@@ -35,6 +35,7 @@ Add it to `list` and `call` in `backend/crates/engine/src/tools.rs`. The text of
 | `HARNEX_DATA` | where Harnex keeps its data |
 | `HARNEX_BROWSER` | the browser to use |
 | `HARNEX_LOG` | `info` or `debug` shows more |
+| `HARNEX_DISCORD_APP` | the id of another Discord application |
 | `HARNEX_DEMO_PACE` | how long the demo agent waits between steps, in milliseconds |
 
 ## A release
