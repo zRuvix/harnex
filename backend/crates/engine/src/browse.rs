@@ -1,4 +1,4 @@
-//! The one browser all agents share, each in a tab of its own.
+//! The one browser all agents share, each in tabs of its own.
 
 use crate::{Engine, Error, Result};
 use harnex_browser::{Browser, Options, Tab};
@@ -49,10 +49,19 @@ impl Engine {
         Ok(self.browser().await?.tab(agent).await?)
     }
 
+    /// One more tab for an agent, opened by the person. An agent at work goes on in the one it has.
+    pub async fn new_tab(self: &Arc<Self>, agent: &str) -> Result<Arc<Tab>> {
+        let browser = self.browser().await?;
+        let busy = browser.tab_of(agent).is_some_and(|tab| tab.info().busy);
+        Ok(browser.new_tab(agent, !busy).await?)
+    }
+
     /// Its turn is over, so it does not use the browser any more. The page stays.
     pub(crate) async fn rest_tab(&self, agent: &str) {
-        if let Ok(tab) = self.tab(agent).await {
-            tab.busy(false);
+        if let Some(browser) = self.browser.lock().await.as_ref() {
+            for tab in browser.of(agent) {
+                tab.busy(false);
+            }
         }
     }
 

@@ -529,6 +529,8 @@ async fn tabs(State(app): State<App>, Path(id): Path<String>) -> Answer {
 #[serde(tag = "do", rename_all = "lowercase")]
 enum InTab {
     Open,
+    /// One more, beside those that are there.
+    New,
     /// The person takes the mouse.
     Take,
     Give,
@@ -537,21 +539,26 @@ enum InTab {
     Forward,
     Reload,
 }
+/// `ann:2` is a tab of `ann`, and `ann` alone is the one she uses.
+fn whose(tab: &str) -> &str {
+    tab.split(':').next().unwrap_or_default()
+}
 async fn tab(State(app): State<App>, Path((id, agent)): Path<(String, String)>, Json(what): Json<InTab>) -> Answer {
-    room(&app, &id).await?.agent(&agent)?;
+    room(&app, &id).await?.agent(whose(&agent))?;
     match what {
+        InTab::New => return give(app.engine.new_tab(whose(&agent)).await?.info()),
         InTab::Open => drop(app.engine.open_tab(&agent).await?),
         InTab::Take => app.engine.tab(&agent).await?.take(true),
         InTab::Give => app.engine.tab(&agent).await?.take(false),
         InTab::Back => app.engine.tab(&agent).await?.turn("back").await.map_err(Error::from)?,
         InTab::Forward => app.engine.tab(&agent).await?.turn("forward").await.map_err(Error::from)?,
         InTab::Reload => app.engine.tab(&agent).await?.turn("reload").await.map_err(Error::from)?,
-        InTab::Go { url } => app.engine.open_tab(&agent).await?.go_yourself(&url).await.map_err(Error::from)?,
+        InTab::Go { url } => (if whose(&agent) == agent { app.engine.open_tab(&agent).await? } else { app.engine.tab(&agent).await? }).go_yourself(&url).await.map_err(Error::from)?,
     }
     done()
 }
 async fn close_tab(State(app): State<App>, Path((id, agent)): Path<(String, String)>) -> Answer {
-    room(&app, &id).await?.agent(&agent)?;
+    room(&app, &id).await?.agent(whose(&agent))?;
     app.engine.close_tab(&agent).await;
     done()
 }

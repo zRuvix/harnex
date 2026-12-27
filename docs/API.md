@@ -74,9 +74,9 @@ All of it is under `/api`, on this computer only. The app sends a cookie that it
 | `POST /files/{id}/give` | `to`, `text` |
 | `PUT /facts` | `key`, `text`. An empty text takes it out |
 | `GET /usage?every=&steps=&until=` | tokens of each agent, in even steps |
-| `GET /tabs` | open pages |
-| `POST /tabs/{agent}` | `{"do":"open"}`, `{"do":"go","url":"…"}`, or `do` with `"back"`, `"forward"`, `"reload"`, `"take"`, `"give"` |
-| `DELETE /tabs/{agent}` | closes the page |
+| `GET /tabs` | open pages. Each has an `id` like `ann:2`, and `front` for the one its agent uses |
+| `POST /tabs/{tab}` | the id of a tab, or an agent for the one it uses. `{"do":"open"}`, `{"do":"new"}` for one more, `{"do":"go","url":"…"}`, or `do` with `"back"`, `"forward"`, `"reload"`, `"take"`, `"give"` |
+| `DELETE /tabs/{tab}` | closes the page, or all pages of an agent |
 
 ## Live
 
@@ -84,16 +84,19 @@ All of it is under `/api`, on this computer only. The app sends a cookie that it
 
 `/terminals/{id}/live` is a WebSocket with what a terminal says, as bytes. First comes a text, `first` or `again`, and then what was said before. After `again` nothing may answer to those bytes: the programs in it have their answers already. `over` is the end. What is typed goes back as bytes, and `{"cols", "rows"}` as a text.
 
-`/live/{agent}` is a WebSocket with the agent's page as JPEG pictures, 1280 by 800. While the person has the mouse, these can be sent back:
+`/live/{tab}` is a WebSocket with the page as JPEG pictures, 1280 by 800. While the person has the mouse, these can be sent back:
 
 ```json
-{"do": "move", "x": 10, "y": 20}
-{"do": "down", "x": 10, "y": 20}
-{"do": "up", "x": 10, "y": 20}
+{"do": "move", "x": 10, "y": 20, "held": 1}
+{"do": "down", "x": 10, "y": 20, "button": 0, "count": 1}
+{"do": "up", "x": 10, "y": 20, "button": 0, "count": 1}
 {"do": "wheel", "x": 10, "y": 20, "dx": 0, "dy": 120}
 {"do": "text", "text": "hello"}
 {"do": "key", "key": "Shift+Tab"}
+{"do": "held", "key": "w", "down": true}
 ```
+
+`button` is 0 for left, 1 for right and 2 for the middle. `held` counts the buttons that are down like a page does.
 
 ## For agents
 
