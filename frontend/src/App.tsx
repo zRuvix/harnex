@@ -14,7 +14,7 @@ import { Side } from './parts/Side'
 import { set, useStore, type Page } from './store'
 import { start } from './story'
 
-// Only the chat and the canvas are there from the start. The rest comes right after, while nobody waits for it.
+// Only the chat is there from the start. The rest comes when it is wanted, and what is wanted most a little before that.
 const parts = { home: () => import('./pages/Home'), start: () => import('./pages/Start'), tasks: () => import('./pages/Tasks'), shared: () => import('./pages/Shared'), browser: () => import('./pages/Browser'), review: () => import('./pages/Review'), usage: () => import('./pages/Usage'), new: () => import('./pages/New'), settings: () => import('./pages/Settings'), drawer: () => import('./parts/Drawer') }
 const Drawer = lazy(() => parts.drawer().then(({ Drawer }) => ({ default: Drawer })))
 const SHOWN: Partial<Record<Page, ComponentType>> = {
@@ -45,12 +45,13 @@ export default function App() {
   const sizes = useStore((state) => state.sizes)
   const drawer = useStore((state) => state.drawer)
   const carry = useStore((state) => (state.page === 'canvas' ? null : state.carry))
-  // The canvas is there a moment later, or as soon as somebody wants to see it.
+  // The canvas is large in memory, so it is only there once somebody wanted to see it.
   const [drawn, setDrawn] = useState(false)
+  if (page === 'canvas' && !drawn) setDrawn(true)
   useEffect(() => {
     startClock()
     void start()
-    const timer = setTimeout(() => { setDrawn(true); for (const part of Object.values(parts)) void part() }, 400)
+    const timer = setTimeout(() => { void parts.start(); void parts.review() }, 1500)
     return () => clearTimeout(timer)
   }, [])
   const Shown = SHOWN[page]
@@ -61,7 +62,7 @@ export default function App() {
       <Top />
       {/* The canvas stays where it is under every page, so that nothing on it is lost. */}
       <section className="stage">
-        {(drawn || page === 'canvas') && <><Canvas /><Rail /><MiniMap /></>}
+        {drawn && <><Canvas /><Rail /><MiniMap /></>}
       </section>
       {page === 'canvas' && panel && <><Panel /><Edge of="chat" at="right" /></>}
       {Shown && <Safe key={`${page} ${project}`}><Suspense><Shown key={project} /></Suspense></Safe>}

@@ -13,6 +13,7 @@ import { go, hideNew, openProject } from './desk'
 import { connect } from './live/link'
 import { loadHarnesses, watchPlans } from './data/harnesses'
 import { begin } from './live/begin'
+import { leadThere } from './live/alerts'
 import { WindowKeys } from './parts/WindowKeys'
 import { get } from './store'
 
@@ -24,6 +25,7 @@ try {
   await connect()
   await begin()
   hideNew()
+  leadThere()
   void loadHarnesses().then(watchPlans)
   root.render(<><App /><WindowKeys /></>)
 } catch (why) {

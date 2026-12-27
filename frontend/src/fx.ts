@@ -40,6 +40,8 @@ function draw(now: number) {
     }
   }
   if (bits.length) run()
+  // As large as the window it costs memory, also when nothing is on it.
+  else canvas.width = canvas.height = 1
 }
 
 /** This place falls apart into dots. Take the thing itself away at the same time. */

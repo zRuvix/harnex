@@ -16,6 +16,10 @@ import { isPicture, kindOf } from './Picture'
 
 /** What was typed and not sent yet stays with its chat. */
 const drafts = new Map<string, { text: string; clips: number[] }>()
+// The desktop program lets a page go that was out of sight for long. What was not sent yet is there again afterwards.
+const KEPT = 'harnex-drafts'
+try { for (const [id, draft] of JSON.parse(localStorage.getItem(KEPT) ?? '[]') as [string, { text: string; clips: number[] }][]) drafts.set(id, draft) } catch { /* Then there are none. */ }
+document.addEventListener('visibilitychange', () => { if (document.hidden) try { localStorage.setItem(KEPT, JSON.stringify([...drafts].filter(([, { text, clips }]) => text || clips.length))) } catch { /* They stay in the page. */ } })
 
 interface FieldProps { draft: string; placeholder: string; label: string; keys: ReactNode; end?: ReactNode; big?: boolean; focus?: boolean; onSend: (text: string, clips: number[]) => void; /** The first letter was typed. */ onBegin?: () => void; ready?: boolean }
 

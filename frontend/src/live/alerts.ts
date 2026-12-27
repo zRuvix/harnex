@@ -17,4 +17,12 @@ export function callBack(project: string, { agent, title, text }: Alert) {
 }
 
 /** Somebody pressed one that the desktop window showed. */
-addEventListener('harnex-open', (event) => { const { project, agent } = (event as CustomEvent<{ project: string; agent: Id }>).detail; openProject(project, 'chat', { one: agent }) })
+type Wanted = { project: string; agent: Id }
+const lead = ({ project, agent }: Wanted) => openProject(project, 'chat', { one: agent })
+addEventListener('harnex-open', (event) => { void lead((event as CustomEvent<Wanted>).detail) })
+/** The window was closed for long and is made new for this. */
+export function leadThere() {
+  const page = window as { harnexOpen?: Wanted | null }
+  if (page.harnexOpen) void lead(page.harnexOpen)
+  page.harnexOpen = null
+}
