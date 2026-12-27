@@ -30,11 +30,11 @@ async function nameAll(all: Overview[]) {
 
 export async function begin() {
   if (!link.on || !link.hello) return
-  const { projects: all, stopAtLimit, mainApp, atOnce, browserWindow, folded, tell } = link.hello
+  const { projects: all, stopAtLimit, mainApp, atOnce, browserWindow, folded, sizes, servers, tell } = link.hello
   found()
   // The sample goes, all of it.
   PROJECTS.length = 0
-  set({ project: '', page: 'home', agents: [], tasks: [], nodes: [], wires: [], talk: [], logs: {}, changes: [], files: [], facts: [], tabs: [], mood: {}, plans: {}, one: '', stopAtLimit, mainApp: mainApp ?? '', atOnce: atOnce ?? 0, browserWindow: !!browserWindow, folded: folded ?? [], ...(tell && { tell }) })
+  set({ project: '', page: 'home', agents: [], tasks: [], nodes: [], wires: [], talk: [], logs: {}, changes: [], files: [], facts: [], tabs: [], mood: {}, plans: {}, one: '', stopAtLimit, mainApp: mainApp ?? '', atOnce: atOnce ?? 0, browserWindow: !!browserWindow, folded: folded ?? [], sizes: sizes ?? {}, servers: servers ?? [], ...(tell && { tell }) })
   await nameAll(all as Overview[])
   await projects(all as Overview[])
   void loadTerms()

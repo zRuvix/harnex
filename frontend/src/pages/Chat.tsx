@@ -10,6 +10,7 @@ import { Details } from '../parts/Details'
 import { Feed } from '../parts/Feed'
 import { Shared } from '../parts/Picture'
 import { Logos } from '../parts/Side'
+import { Edge } from '../parts/Edge'
 import { Name, menuAt, menuUnder, moodName, tint } from '../parts/Ui'
 import { Words } from '../parts/Words'
 import { changeAgent, nameOf, set, useSame, useStore } from '../store'
@@ -22,7 +23,7 @@ export function Chat() {
   return (
     <div className="page chat-page" data-side={side}>
       <ChatIn id={one} head />
-      {side && <Details id={one} />}
+      {side && <><Details id={one} /><Edge of="details" at="right" /></>}
     </div>
   )
 }

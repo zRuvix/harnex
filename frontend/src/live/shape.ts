@@ -14,7 +14,7 @@ export interface RawProject { id: string; name: string; path: string; about: str
 export interface RawCanvas { nodes: Node[] | null; wires: Wire[] }
 export interface Overview extends RawProject { agents: RawAgent[]; canvas: RawCanvas; tasks: RawTask[]; review: number; asks: number; open: boolean }
 export interface Snapshot { seq: number; project: RawProject; agents: RawAgent[]; tasks: RawTask[]; talk: Talk[]; files: RawFile[]; canvas: RawCanvas; moods: Record<Id, Mood>; logs: Record<Id, Line[]>; plans: Record<Id, Todo[]>; turns: Record<Id, number>; facts: Fact[]; helpers: Helper[]; words: Record<Id, string> }
-export interface RawChange { id: number; by: Id; title: string; why: string; at: number; state: Change['state']; wrote?: Change['wrote']; checks: { name: string; ok: boolean }[]; files: { path: string; how: 'new' | 'gone' | 'changed'; binary: boolean; parts: { id: string; at: number; about: string; lines: string[] }[] }[] }
+export interface RawChange { id: number; by: Id; title: string; why: string; at: number; state: Change['state']; wrote?: Change['wrote']; look?: Change['look']; looking?: string; checks: { name: string; ok: boolean }[]; files: { path: string; how: 'new' | 'gone' | 'changed'; binary: boolean; parts: { id: string; at: number; about: string; lines: string[] }[] }[] }
 
 export const agentFrom = (raw: RawAgent): Agent => ({ ...raw, icon: (known(raw.icon) ? raw.icon : 'cpu') as IconName, color: raw.color || colorFor(raw.app ?? '') })
 export const taskFrom = (raw: RawTask): Task => ({ ...raw, end: raw.end === undefined ? undefined : at(raw.end), trail: raw.trail.map((leg) => ({ ...leg, at: at(leg.at) })) })
@@ -31,7 +31,7 @@ export const filesFrom = (files: RawChange['files'], chosen?: Map<string, Part['
 export const changeFrom = (raw: RawChange, old?: Change): Change => {
   // What the person has chosen so far stays, as long as the part is still the same one.
   const chosen = new Map(old?.files.flatMap(({ parts }) => parts).map(({ id, choice }) => [id, choice]))
-  return { ...raw, id: String(raw.id), at: at(raw.at), files: filesFrom(raw.files, chosen) }
+  return { ...raw, id: String(raw.id), at: at(raw.at), look: raw.look && { ...raw.look, at: at(raw.look.at) }, files: filesFrom(raw.files, chosen) }
 }
 
 /** Where things lie. A project that was never opened is laid out now, and nobody is left without a place. */

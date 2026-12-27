@@ -1,7 +1,9 @@
 /** Whether real agents are behind the app, and how to ask Harnex for something. */
 
+import type { Server } from '../data/servers'
+
 export interface App { id: string; name: string; icon: string; here: boolean; hint: string; draws: boolean; off?: boolean }
-export interface Hello { name: string; version: string; apps: App[]; browser: boolean; projects: unknown[]; stopAtLimit: boolean; mainApp: string | null; atOnce: number; browserWindow: boolean; folded?: string[]; tell?: { outside: boolean; ask: boolean; done: boolean; change: boolean } }
+export interface Hello { name: string; version: string; apps: App[]; browser: boolean; projects: unknown[]; stopAtLimit: boolean; mainApp: string | null; atOnce: number; browserWindow: boolean; folded?: string[]; sizes?: Record<string, number>; servers?: Server[]; tell?: { outside: boolean; ask: boolean; done: boolean; change: boolean } }
 
 /** Without `on`, the app plays its sample. Everything that differs between the two asks this. */
 export const link: { on: boolean; hello: Hello | null } = { on: false, hello: null }

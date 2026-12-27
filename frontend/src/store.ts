@@ -5,6 +5,7 @@ import type { Change } from './data/changes'
 import { minute } from './clock'
 import { ATLAS } from './sample/projects'
 import type { Endpoint, Harness, Preset, Provider } from './data/harnesses'
+import type { Server } from './data/servers'
 import type { Item } from './parts/Menu'
 import { link } from './live/link'
 
@@ -109,7 +110,8 @@ export interface State {
   shells: Shell[]
   term: string
   drawer: boolean
-  drawerHeight: number
+  /** How wide or high the parts are that somebody pulled, by name. */
+  sizes: Record<string, number>
   panel: boolean
   /** What is beside the chat. */
   side: boolean
@@ -149,6 +151,7 @@ export interface State {
   provider: Provider | null
   /** Where HarneX Agent finds its models. */
   endpoints: Endpoint[]
+  servers: Server[]
   program: string | null
 }
 
@@ -160,8 +163,8 @@ let state: State = {
   agents: ATLAS.agents, tasks: ATLAS.tasks, nodes: ATLAS.nodes, wires: ATLAS.wires, logs: ATLAS.logs, talk: ATLAS.talk,
   mood: {},
   says: {},
-  words: {}, plans: ATLAS.plans ?? {}, helpers: [], seen: {}, harnesses: [], presets: [], provider: null, endpoints: [], mainApp: '', atOnce: 0, browserWindow: false, folded: [], part: 'programs', program: null,
-  picked: [], wire: null, pair: null, paused: false, tool: 'pick', terms: [], shells: [], term: '', drawer: false, drawerHeight: 300, panel: wide, side: typeof innerWidth === 'undefined' || innerWidth > 1240, list: wide, menu: null, naming: null, task: null, carry: null, over: null, wheelZoom: false,
+  words: {}, plans: ATLAS.plans ?? {}, helpers: [], seen: {}, harnesses: [], presets: [], provider: null, endpoints: [], servers: [], mainApp: '', atOnce: 0, browserWindow: false, folded: [], part: 'programs', program: null,
+  picked: [], wire: null, pair: null, paused: false, tool: 'pick', terms: [], shells: [], term: '', drawer: false, sizes: {}, panel: wide, side: typeof innerWidth === 'undefined' || innerWidth > 1240, list: wide, menu: null, naming: null, task: null, carry: null, over: null, wheelZoom: false,
   snap: true, dots: true, map: wide, wireStyle: 'step', sound: false, askRun: true, stopAtLimit: true,
 }
 

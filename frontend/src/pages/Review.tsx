@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
-import { ago } from '../clock'
+import { ago, minute } from '../clock'
+import { FOUND, foundOf } from '../crew'
 import type { Change, Changed, Part } from '../data/changes'
 import { calm, crumble } from '../fx'
 import { Icon } from '../icons'
 import { Bare } from '../parts/Bars'
-import { Key, Name, menuAt, tint } from '../parts/Ui'
+import { Edge } from '../parts/Edge'
+import { Key, Name, menuAt, menuUnder, tint } from '../parts/Ui'
 import { agentOf, anyOf, get, nameOf, set, useStore } from '../store'
 import { give, tell } from '../story'
 import { ask, link } from '../live/link'
 import { filesFrom, type RawChange } from '../live/shape'
 import { Media, openPath } from '../parts/Look'
-import { plain } from '../parts/Words'
+import { Words, plain } from '../parts/Words'
+import { harnessOf } from '../data/harnesses'
 import type { Harbor } from '../data/git'
 import { Code, dropNotes, wordsOf } from '../parts/Code'
 import { Ship, ShipRow, useHarbor } from './Ship'
@@ -53,6 +56,7 @@ function Changes({ now, look }: { now?: Harbor | null; look?: () => Promise<unkn
         {past.length > 0 && <h2>Seen</h2>}
         {past.map((each) => <Row key={each.id} change={each} on={!ships && each.id === change?.id} onOpen={show} />)}
       </nav>
+      <Edge of="changes" at="left" />
       {ships ? <Ship now={now} look={look!} onBack={() => setReads(false)} /> : <Reading key={change.id} change={change} onBack={() => setReads(false)} />}
     </div>
   )
@@ -67,7 +71,7 @@ function Row({ change, on, onOpen }: { change: Change; on: boolean; onOpen: (id:
   )
 }
 
-const SEEN = { kept: 'You kept it', back: 'You sent it back', undone: 'You undid it' }
+const SEEN = { kept: 'You kept it', back: 'You sent it back', undone: 'You undid it', dropped: 'Another one was better' }
 /** What was kept can go out of the folder again, and what was undone can come back. */
 const canTurn = ({ state, wrote }: Change) => (state === 'kept' || state === 'undone') && !!wrote?.length
 async function turn(change: Change) {
@@ -77,19 +81,31 @@ async function turn(change: Change) {
 }
 
 /** To the next one that is still open. */
-const goOn = (id: string) => { const next = get().changes.find((each) => each.state === 'open' && each.id !== id); set({ change: next?.id ?? null }) }
+const goOn = (id: string, ends: ReturnType<typeof triesOf> = []) => { const next = get().changes.find((each) => each.state === 'open' && each.id !== id && !ends.some((tried) => tried.change?.id === each.id)); set({ change: next?.id ?? null }) }
+/** All that came out of the same race and can still be chosen from, this one too. */
+const triesOf = (change: Change) => {
+  const { agents, changes } = get()
+  const race = change.state === 'open' && agents.find(({ id }) => id === change.by)?.race
+  return race ? agents.filter((agent) => agent.race === race).map((agent) => ({ agent, change: changes.findLast(({ by, state }) => by === agent.id && state === 'open') })) : []
+}
 function keep(change: Change) {
+  const tries = triesOf(change)
+  const best = tries.length > 1
   if (link.on) {
     const undo = partsOf(change).filter(({ choice }) => choice === 'undo').map(({ id }) => id)
     // It shows as kept once it is in the folder. Somebody may have changed the same lines there.
-    void act('POST', here(`/changes/${change.id}`), { do: 'keep', undo }).then((done) => { if (done) { chooseAll(change.id, 'keep'); edit(change.id, (old) => ({ ...old, state: 'kept' })); goOn(change.id) } })
+    void act('POST', here(`/changes/${change.id}`), { do: 'keep', undo, best }).then((done) => { if (done) { chooseAll(change.id, 'keep'); edit(change.id, (old) => ({ ...old, state: 'kept' })); goOn(change.id, tries) } })
     return
   }
   chooseAll(change.id, 'keep')
   edit(change.id, (old) => ({ ...old, state: 'kept', wrote: old.files.filter(({ parts }) => parts.some(({ choice }) => choice !== 'undo')) }))
+  if (best) {
+    const race = agentOf(change.by)?.race
+    set(({ agents, changes }) => ({ changes: changes.map((each) => (each.state === 'open' && agents.find(({ id }) => id === each.by)?.race === race ? { ...each, state: 'dropped' as const, files: [] } : each)), agents: agents.map((agent) => (agent.race === race ? { ...agent, race: undefined } : agent)) }))
+  }
   const undone = partsOf(get().changes.find(({ id }) => id === change.id)!).filter(({ choice }) => choice === 'undo')
   if (agentOf(change.by)) void tell(change.by, undone.length ? `I kept "${change.title}", but not this: ${undone.map(({ about }) => about.toLowerCase()).join(', ')}.` : `I kept "${change.title}". Thanks.`)
-  goOn(change.id)
+  goOn(change.id, tries)
 }
 
 /** What an agent said about it, in one piece. Its lists were put into one line. */
@@ -156,6 +172,8 @@ function Reading({ change: raw, onBack }: { change: Change; onBack: () => void }
         <div><h1>{change.title}</h1><p>{whyOf(change.why)}</p>
           <p className="checks"><Name id={change.by} size={16} />{change.checks.map(({ name, ok }) => <span key={name} data-ok={ok}><Icon name={ok ? 'check' : 'close'} size={15} />{name}</span>)}</p></div>
       </header>
+      <Tries change={change} />
+      {open && <SecondLook change={change} onUse={(text) => setNote(text)} />}
       <div className="diff-body">
         <div className="files" ref={box}>
           {lost.length > 0 && <div className="notes-lost"><b>Your notes on lines that are different now</b>{lost.map((each) => <p key={each.id}><small>{each.path}, {each.place}</small>{each.text}</p>)}</div>}
@@ -184,13 +202,64 @@ function Reading({ change: raw, onBack }: { change: Change; onBack: () => void }
       {open && (
         <footer>
           {note === null ? <>
-            <small>{left ? `${left} of ${parts.length} ${parts.length === 1 ? 'part' : 'parts'} left. J and K move, Y keeps, X undoes. Press + beside a line to write something to it.` : 'You went through every part.'}</small>
-            <Key icon="undo" onClick={() => setNote('')}>Send back</Key>{count > 0 && <Key main icon="send" onClick={back}>{count === 1 ? 'Send your note' : `Send ${count} notes`}</Key>}<Key main={!count} icon="check" onClick={() => keep(change)}>{left === parts.length ? 'Keep everything' : left ? 'Keep the rest' : 'Finish'}</Key>
-          </> : <form onSubmit={(event) => { event.preventDefault(); back() }}><input className="field small" autoFocus value={note} maxLength={4000} placeholder={`What should ${nameOf(change.by)} change?`} aria-label="What should change?" onChange={(event) => setNote(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setNote(null) }} /><Key onClick={() => setNote(null)}>Not now</Key><Key type="submit" main icon="send" disabled={!note.trim()}>Send back</Key></form>}
+            <small>{triesOf(change).length > 1 ? 'Keep one, and what the others made of it goes. Their chats stay.' : left ? `${left} of ${parts.length} ${parts.length === 1 ? 'part' : 'parts'} left. J and K move, Y keeps, X undoes. Press + beside a line to write something to it.` : 'You went through every part.'}</small>
+            {!change.look && !change.looking && <Key icon="eye" onClick={(event) => askForLook(event.currentTarget, change)}>Second look</Key>}<Key icon="undo" onClick={() => setNote('')}>Send back</Key>{count > 0 && <Key main icon="send" onClick={back}>{count === 1 ? 'Send your note' : `Send ${count} notes`}</Key>}<Key main={!count} icon="check" onClick={() => keep(change)}>{triesOf(change).length > 1 ? 'Keep this one' : left === parts.length ? 'Keep everything' : left ? 'Keep the rest' : 'Finish'}</Key>
+          </> : <form onSubmit={(event) => { event.preventDefault(); back() }}><textarea className="field small" rows={note.includes('\n') ? 5 : 1} autoFocus value={note} maxLength={12000} placeholder={`What should ${nameOf(change.by)} change?`} aria-label="What should change?" onChange={(event) => setNote(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setNote(null); else if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); back() } }} /><Key onClick={() => setNote(null)}>Not now</Key><Key type="submit" main icon="send" disabled={!note.trim()}>Send back</Key></form>}
         </footer>
       )}
       {canTurn(change) && <Turn change={change} />}
     </section>
+  )
+}
+
+/** What each of a race made of the same task, side by side. */
+function Tries({ change }: { change: Change }) {
+  const mood = useStore((state) => state.mood)
+  useStore((state) => state.agents)
+  const tries = triesOf(change)
+  if (tries.length < 2) return null
+  return (
+    <div className="tries" role="group" aria-label="All tries">
+      {tries.map(({ agent, change: made }) => {
+        const works = ['work', 'talk', 'waking', 'ask'].includes(mood[agent.id] ?? '')
+        const bad = made?.checks.filter(({ ok }) => !ok).length
+        return (
+          <button key={agent.id} type="button" aria-pressed={made?.id === change.id} disabled={!made} onClick={() => made && set({ change: made.id })}>
+            <span><Icon name={agent.icon} size={18} /><b>{agent.name}</b>{made && <span className="plus-minus"><i>+{count(made, '+')}</i><s>-{count(made, '-')}</s></span>}</span>
+            <small>{works ? 'Still at it' : !made ? 'Changed nothing' : [agent.runsOn, made.checks.length > 0 && (bad ? `${bad} ${bad === 1 ? 'check fails' : 'checks fail'}` : 'checks pass'), made.look && (made.look.fine ? 'looks fine' : 'has problems')].filter(Boolean).join(', ')}</small>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Another program reads it before the person decides. Two that think differently miss different things. */
+function askForLook(at: Element, change: Change) {
+  const by = agentOf(change.by)?.app
+  const look = (app: string, options: Record<string, string> = {}) => {
+    if (link.on) { void act('POST', here(`/changes/${change.id}/look`), { app, options }); return }
+    const { app: name, icon } = foundOf(app)!
+    edit(change.id, (old) => ({ ...old, looking: name }))
+    setTimeout(() => edit(change.id, (old) => ({ ...old, looking: undefined, look: { by: name, icon, fine: true, text: 'I followed every changed line to where it is used, and nothing breaks.', at: minute() } })), 2400)
+  }
+  // Those that did not write it come first.
+  const all = FOUND.filter(({ missing }) => !missing).sort((a, b) => Number(a.id === by) - Number(b.id === by))
+  menuUnder(at, { title: 'Who should read it', items: all.map(({ id, app, icon }) => {
+    const model = harnessOf(id)?.seen?.options.find(({ kind, choices }) => kind === 'model' && choices.length > 1)
+    return { label: app, icon, detail: id === by ? 'Wrote it' : undefined, ...(model ? { sub: model.choices.map((choice) => ({ label: choice.name, detail: choice.about, run: () => look(id, { [model.id]: choice.value }) })) } : { run: () => look(id) }) }
+  }) })
+}
+function SecondLook({ change, onUse }: { change: Change; onUse: (text: string) => void }) {
+  const { look, looking } = change
+  if (looking) return <div className="second-look" role="status"><p><Icon name="eye" size={18} /><b>{looking} is reading it</b></p></div>
+  if (!look) return null
+  return (
+    <div className="second-look" data-fine={look.fine}>
+      <p><Icon name={look.fine ? 'check' : 'alert'} size={18} /><b>{look.by} {look.fine ? 'found nothing wrong' : 'found something'}</b><small>{ago(look.at)}</small>
+        <span>{!look.fine && <Key icon="send" onClick={() => onUse(look.text)}>Let it fix this</Key>}<Key icon="eye" onClick={(event) => askForLook(event.currentTarget, change)}>Ask another</Key></span></p>
+      {look.text && <div className="second-words"><Words text={look.text} /></div>}
+    </div>
   )
 }
 

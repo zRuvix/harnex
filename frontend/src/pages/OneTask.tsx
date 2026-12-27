@@ -5,6 +5,7 @@ import { go } from '../desk'
 import { crumble } from '../fx'
 import { Icon } from '../icons'
 import { Bare } from '../parts/Bars'
+import { Edge } from '../parts/Edge'
 import { Key, Name, tint } from '../parts/Ui'
 import { agentOf, anyOf, changeTask, nameOf, set, useStore, type Task } from '../store'
 import { finish, leftOf } from '../story'
@@ -76,6 +77,7 @@ export function OneTask({ task }: { task: Task }) {
           <Key icon="trash" onClick={(event) => { crumble(event.currentTarget.closest('.one-task'), '#1c1c1c'); removeTask(task.id); close() }}>Delete</Key>
         </div>
       </aside>
+      <Edge of="task" at="right" />
     </>
   )
 }

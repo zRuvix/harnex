@@ -7,6 +7,7 @@ import { Icon } from '../icons'
 import { link } from '../live/link'
 import { DotMap } from '../parts/DotMap'
 import { Needs, useNeeds } from '../parts/Needs'
+import { Edge } from '../parts/Edge'
 import { Key, menuAt, moodName } from '../parts/Ui'
 import { useStore } from '../store'
 import { Finder } from './New'
@@ -31,7 +32,7 @@ export function Home() {
         {PROJECTS.length > 0 && <header className="page-head"><h1>Projects</h1><Key main icon="plus" onClick={() => void go('new')}>Open a project</Key></header>}
         {PROJECTS.length ? <ul className="cards">{PROJECTS.map((project) => <li key={project.id}><Card project={lookOf(project.id)!} here={project.id === current} /></li>)}</ul> : <Empty />}
       </section>
-      {PROJECTS.length > 0 && <aside className="side" aria-label="For you"><section><h2>Needs you{count > 0 && <b>{count}</b>}</h2><Needs /></section></aside>}
+      {PROJECTS.length > 0 && <><aside className="side" aria-label="For you"><section><h2>Needs you{count > 0 && <b>{count}</b>}</h2><Needs /></section></aside><Edge of="needs" at="right" /></>}
     </div>
   )
 }

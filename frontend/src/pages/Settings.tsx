@@ -3,14 +3,17 @@ import { Icon, type IconName } from '../icons'
 import { allowed, askLeave } from '../live/alerts'
 import { link } from '../live/link'
 import { mod } from '../menus'
+import { Edge } from '../parts/Edge'
 import { Choice, Toggle } from '../parts/Ui'
 import { set, useStore, type State } from '../store'
 import { sfx } from '../sound'
 import { Programs, ProviderPage, Row } from './Programs'
+import { Servers } from './Servers'
 
 const PARTS: { id: string; name: string; icon: IconName }[] = [
   { id: 'programs', name: 'Programs', icon: 'terminal' },
   { id: 'provider', name: 'One provider for all', icon: 'key' },
+  { id: 'servers', name: 'Servers', icon: 'server' },
   { id: 'agents', name: 'Agents at work', icon: 'shield' },
   { id: 'browser', name: 'Browser', icon: 'globe' },
   { id: 'look', name: 'Look and motion', icon: 'palette' },
@@ -26,8 +29,9 @@ export function Settings() {
   return (
     <div className="page settings">
       <nav className="settings-list" aria-label="Settings">{PARTS.map(({ id, name, icon }) => <button key={id} type="button" aria-current={id === part ? 'page' : undefined} onClick={() => set({ part: id, program: null })}><Icon name={icon} size={19} />{name}</button>)}</nav>
+      <Edge of="settings" at="left" />
       <section key={part + (program ?? '')} className="settings-main"><div className="narrow">
-        {part === 'programs' ? <Programs /> : part === 'provider' ? <ProviderPage /> : <>
+        {part === 'programs' ? <Programs /> : part === 'provider' ? <ProviderPage /> : part === 'servers' ? <Servers /> : <>
           <h1>{name}</h1>
           {part === 'look' && <Look />}{part === 'canvas' && <Board />}{part === 'agents' && <Agents />}{part === 'browser' && <Web />}{part === 'told' && <Told />}{part === 'keys' && <Keys />}
         </>}

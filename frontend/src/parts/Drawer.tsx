@@ -11,6 +11,7 @@ import { mod } from '../menus'
 import { get, set, useStore } from '../store'
 import { closeTerm, mine, openTerm, toggleDrawer, type Term } from '../terms'
 import { Bare } from './Bars'
+import { resize } from './Edge'
 import { menuUnder } from './Ui'
 
 const LEAST = 140
@@ -21,11 +22,11 @@ export function Drawer() {
   const terms = useStore((state) => state.terms)
   const project = useStore((state) => state.project)
   const chosen = useStore((state) => state.term)
-  const height = useStore((state) => state.drawerHeight)
+  const height = useStore((state) => state.sizes.drawer ?? 300)
   const all = mine(terms, project)
   const now = all.find(({ id }) => id === chosen) ?? all.at(-1)
   const from = useRef<{ y: number; height: number } | null>(null)
-  const pull = (event: PointerEvent<HTMLDivElement>) => { if (from.current) set({ drawerHeight: Math.round(Math.min(most(), Math.max(LEAST, from.current.height + from.current.y - event.clientY))) }) }
+  const pull = (event: PointerEvent<HTMLDivElement>) => { if (from.current) resize('drawer', Math.round(Math.min(most(), Math.max(LEAST, from.current.height + from.current.y - event.clientY)))) }
   const choose = (event: React.MouseEvent<HTMLButtonElement>) => menuUnder(event.currentTarget, { title: 'New terminal', items: [
     ...get().shells.map(({ id, name }) => ({ label: name, icon: 'terminal' as const, run: () => void openTerm({ shell: id }) })),
     ...(get().agents.length ? ['-' as const, { label: 'Where an agent works', icon: 'folder' as const, sub: get().agents.map((agent) => ({ label: agent.name, icon: agent.icon, detail: agent.title, run: () => void openTerm({ agent: agent.id }) })) }] : []),
@@ -34,7 +35,7 @@ export function Drawer() {
     <section className="drawer" aria-label="Terminals" style={{ height: Math.min(height, most()) }}>
       <div className="drawer-edge" role="separator" aria-orientation="horizontal" aria-label="Height of the terminals" aria-valuenow={height} tabIndex={0}
         onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); from.current = { y: event.clientY, height: Math.min(height, most()) } }} onPointerMove={pull} onPointerUp={() => { from.current = null }} onPointerCancel={() => { from.current = null }}
-        onKeyDown={(event) => { const by = { ArrowUp: 24, ArrowDown: -24 }[event.key]; if (by) { event.preventDefault(); set({ drawerHeight: Math.min(most(), Math.max(LEAST, height + by)) }) } }} />
+        onKeyDown={(event) => { const by = { ArrowUp: 24, ArrowDown: -24 }[event.key]; if (by) { event.preventDefault(); resize('drawer', Math.min(most(), Math.max(LEAST, height + by))) } }} />
       <header>
         <div className="drawer-tabs" role="tablist">{all.map((term) => (
           <span key={term.id} data-on={term === now}>

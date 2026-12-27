@@ -8,6 +8,7 @@ import { at, trouble } from '../live/sync'
 import { Bare } from '../parts/Bars'
 import { Media, iconOf, openPath, seenAs, srcOf } from '../parts/Look'
 import { sizeOf } from '../parts/Picture'
+import { Edge } from '../parts/Edge'
 import { menuAt, tint } from '../parts/Ui'
 import { Copy } from '../parts/Words'
 import { anyOf, nameOf, set, useStore } from '../store'
@@ -130,6 +131,7 @@ export function Tree({ find }: { find: string }) {
         </> : files.length ? inside(root, 0) : <p className="none">This project is empty. What agents make shows up here.</p>}
         {list?.more && <p className="none">This project has very many files. The deepest ones are not listed.</p>}
       </div>
+      <Edge of="tree" at="left" />
       {place ? <Preview key={`${place.path} ${place.by}`} path={place.path} by={place.by} size={size ?? -1} round={round} wait={waits.get(place.path)} />
         : <section className="preview preview-none"><Icon name="file" size={42} /><p>Pick a file to see it here.</p></section>}
     </div>

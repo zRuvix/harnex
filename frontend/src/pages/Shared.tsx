@@ -9,6 +9,7 @@ import { Bare } from '../parts/Bars'
 import { isPicture, kindOf, sizeOf } from '../parts/Picture'
 import { link } from '../live/link'
 import { Tree } from './Tree'
+import { Edge } from '../parts/Edge'
 import { Choice, Key, Name, menuAt, tint } from '../parts/Ui'
 import { addFiles, readWords, removeFile, writeFact } from '../shelf'
 import { anyOf, get, nameOf, set, useStore, type Fact, type SharedFile } from '../store'
@@ -153,6 +154,7 @@ function One({ file, agents }: { file: SharedFile; agents: Agent[] }) {
         </ol>
         <div className="side-end"><Key icon="trash" onClick={(event) => { crumble(event.currentTarget.closest('.one-task'), '#1c1c1c'); removeFile(file.id) }}>Take off the shelf</Key></div>
       </aside>
+      <Edge of="task" at="right" />
       {large && <button type="button" className="large" aria-label="Close" onClick={() => setLarge(false)}><img src={file.src} alt={file.note || file.name} /></button>}
     </>
   )

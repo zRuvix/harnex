@@ -7,6 +7,7 @@ import { agentItems, shareItems } from '../menus'
 import { changeAgent, filesOf, helpersOf, nodeOf, useSame, useStore } from '../store'
 import { bring } from '../story'
 import { Bare } from './Bars'
+import { Where } from './Compose'
 import { HelperRow } from './Helpers'
 import { isPicture, kindOf } from './Picture'
 import { Key, Toggle, menuAt, menuUnder, tint } from './Ui'
@@ -23,6 +24,7 @@ export function Details({ id }: { id: Id }) {
       <Files id={id} />
       <With agent={agent} />
       <May agent={agent} />
+      <OnServer agent={agent} />
       <Rules key={id} agent={agent} />
       <div className="details-end">
         <Key icon={agent.held ? 'play' : 'pause'} onClick={() => hold([id], !agent.held)}>{agent.held ? 'Let it go on' : 'Pause it'}</Key>
@@ -120,6 +122,17 @@ function May({ agent }: { agent: Agent }) {
     <section>
       <h2>Without asking you</h2>
       {RIGHTS.map(({ right, icon, text }) => <div key={right} className="right" data-on={agent.may[right]}><Icon name={icon} size={18} /><span>{text}</span><Toggle on={agent.may[right]} label={text} onChange={(on) => changeAgent(agent.id, { may: { ...agent.may, [right]: on } })} /></div>)}
+    </section>
+  )
+}
+
+function OnServer({ agent }: { agent: Agent }) {
+  const some = useStore((state) => state.servers.length > 0)
+  return (
+    <section>
+      <h2>Its server</h2>
+      {some ? <div className="its-server"><Where now={agent.server} onChange={(server) => changeAgent(agent.id, { server })} /></div>
+        : <p className="soft">It runs everything on this computer. <button type="button" className="text-key" onClick={() => void go('settings', { part: 'servers', program: null })}>Add a server</button></p>}
     </section>
   )
 }

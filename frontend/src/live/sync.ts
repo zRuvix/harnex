@@ -8,7 +8,7 @@ import type { Agent, Id } from '../crew'
 import { get, set, subscribe, type Node, type Task, type Wire } from '../store'
 import { ask, No } from './link'
 
-const AGENT = ['name', 'title', 'color', 'may', 'rules', 'most', 'held', 'options'] as const
+const AGENT = ['name', 'title', 'color', 'may', 'rules', 'most', 'held', 'options', 'server'] as const
 const TASK = ['title', 'note', 'first', 'steps'] as const
 type Fields = Record<string, string>
 const fields = (thing: object, keys: readonly string[]): Fields => Object.fromEntries(keys.map((key) => [key, JSON.stringify((thing as Record<string, unknown>)[key]) ?? 'null']))
@@ -106,7 +106,7 @@ function push() {
   if (paused !== known.paused) { known.paused = paused; send('POST', at('/pause'), { paused }) }
 }
 
-const settingsOf = () => { const { stopAtLimit, mainApp, atOnce, browserWindow, folded, tell } = get(); return JSON.stringify({ stopAtLimit, mainApp: mainApp || null, atOnce, browserWindow, folded, tell }) }
+const settingsOf = () => { const { stopAtLimit, mainApp, atOnce, browserWindow, folded, sizes, tell } = get(); return JSON.stringify({ stopAtLimit, mainApp: mainApp || null, atOnce, browserWindow, folded, sizes, tell }) }
 
 /** Everything that was changed so far has arrived when this is through. */
 export async function flush() { push(); await line }
@@ -125,7 +125,7 @@ export function startSync() {
     const old = seen
     seen = now
     if (now.paused !== old.paused) { push(); return }
-    if (now.nodes !== old.nodes || now.wires !== old.wires || now.agents !== old.agents || now.tasks !== old.tasks || now.stopAtLimit !== old.stopAtLimit || now.mainApp !== old.mainApp || now.atOnce !== old.atOnce || now.browserWindow !== old.browserWindow || now.folded !== old.folded || now.tell !== old.tell) timer ||= window.setTimeout(push, 400)
+    if (now.nodes !== old.nodes || now.wires !== old.wires || now.agents !== old.agents || now.tasks !== old.tasks || now.stopAtLimit !== old.stopAtLimit || now.mainApp !== old.mainApp || now.atOnce !== old.atOnce || now.browserWindow !== old.browserWindow || now.folded !== old.folded || now.sizes !== old.sizes || now.tell !== old.tell) timer ||= window.setTimeout(push, 400)
   })
   addEventListener('pagehide', push)
 }

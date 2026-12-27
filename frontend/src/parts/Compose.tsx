@@ -1,6 +1,7 @@
 /** Where the person writes, with everything that decides how it is answered right under it. */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ACCESS, accessOf, type Agent, type Id, type Rights } from '../crew'
+import { go } from '../desk'
 import { harnessOf, nameFor, turn, type Opt } from '../data/harnesses'
 import { Icon } from '../icons'
 import { shareItems } from '../menus'
@@ -89,6 +90,18 @@ export function How({ app, now, onChange }: { app?: string; now: Settings; onCha
     })}
     <Pick short label="Access" title="How freely it works" name={access.name} icon={access.icon} items={() => ACCESS.map((each): Item => ({ label: each.name, detail: each.about, icon: each.icon, checked: each === access, run: () => onChange({ may: { ...now.may, ...each.may } as Rights }) }))} />
   </>
+}
+
+/** On which server it may work, when the person has any. */
+export function Where({ now, onChange, short }: { now?: string; onChange: (server: string | undefined) => void; short?: boolean }) {
+  const servers = useStore((state) => state.servers)
+  if (!servers.length) return null
+  const at = servers.find(({ id }) => id === now)
+  return <Pick short={short} label="Server" title="Where it may run things" icon="server" name={at?.name ?? 'No server'} items={() => [
+    { label: 'No server', detail: 'Only this computer', checked: !at, run: () => onChange(undefined) },
+    ...servers.map((each): Item => ({ label: each.name, detail: each.host, icon: 'server', checked: each === at, run: () => onChange(each.id) })),
+    '-', { label: 'Servers', icon: 'gear', run: () => void go('settings', { part: 'servers', program: null }) },
+  ]} />
 }
 
 /** Writes to one agent. While it works, the same key stops it. */

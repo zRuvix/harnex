@@ -117,6 +117,29 @@ export function removeProject(id: string) {
 /** Whoever a new chat is with, unless somebody else is chosen. */
 export const usual = () => { const here = FOUND.filter(({ missing }) => !missing); return here.find(({ id }) => id === get().mainApp) ?? here.find(({ id }) => id === get().agents.at(-1)?.app) ?? here[0] }
 
+/** The same for several at once, each alone. The person keeps the best of what they make. */
+export async function newRace(all: { app: string; more: Partial<Agent> }[], text: string, files: number[] = []) {
+  mark()
+  const race = `race-${newId()}`
+  const agents: Agent[] = []
+  for (const { app, more } of all) {
+    const found = foundOf(app)
+    if (found && !found.missing) agents.push(makeAgent(found, `${app}-${newId()}`, [...get().agents, ...agents], { ...more, race }))
+  }
+  if (!agents.length) return
+  for (const { id } of agents) {
+    const at = place()
+    board.hidden.add(id)
+    set(({ nodes }) => ({ nodes: [...nodes, { id, kind: 'agent', ...at, w: 288, h: 204, more: 0 }] }))
+  }
+  set((state) => ({ agents: [...state.agents, ...agents], one: agents[0].id, seen: { ...state.seen, ...Object.fromEntries(agents.map(({ id }) => [id, minute()])) } }))
+  sfx.plug()
+  setTimeout(() => agents.forEach(({ id }) => board.reveal(id)), 60)
+  await go('chat')
+  if (link.on) await flush()
+  for (const { id } of agents) void tell(id, text.trim(), files)
+}
+
 /** A new chat with one of the programs. It can share with the others in this project from the start. */
 export async function newChat(app: string, text: string, more: Partial<Agent> = {}, files: number[] = []) {
   const found = foundOf(app)

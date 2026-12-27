@@ -16,7 +16,7 @@ export async function loadTerms() {
 }
 
 /** Shows one that was just made. The news of it may be here before the answer, or after it. */
-function show(term: Term) {
+export function showTerm(term: Term) {
   set(({ terms }) => ({ terms: terms.some(({ id }) => id === term.id) ? terms : [...terms, term], term: term.id, drawer: true }))
 }
 
@@ -26,7 +26,7 @@ export async function openTerm(what: { agent?: Id; shell?: string } = {}) {
   if (starts) return
   starts = true
   try {
-    show(await ask<Term>('POST', '/terminals', { ...what, project: get().project || null, cols: 0, rows: 0 }))
+    showTerm(await ask<Term>('POST', '/terminals', { ...what, project: get().project || null, cols: 0, rows: 0 }))
     if (what.shell) void loadTerms()
   } catch (why) { trouble(why) } finally { starts = false }
 }
@@ -37,7 +37,7 @@ export async function closeTerm(id: string) {
 
 /** With the command of a program in it, to sign in or to get it. */
 export async function termFor(app: string, install: boolean) {
-  try { show(await ask<Term>('POST', `/harnesses/${app}/terminal`, { install })) } catch (why) { trouble(why) }
+  try { showTerm(await ask<Term>('POST', `/harnesses/${app}/terminal`, { install })) } catch (why) { trouble(why) }
 }
 
 /** Opens the drawer, with a terminal when there is none, or puts it away. What runs in it goes on. */

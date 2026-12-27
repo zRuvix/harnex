@@ -5,6 +5,7 @@ import { setFx } from './fx'
 import { Icon } from './icons'
 import { Chat, Panel } from './pages/Chat'
 import { MiniMap, Rail, Top } from './parts/Bars'
+import { Edge, widthsOf } from './parts/Edge'
 import { Find } from './parts/Find'
 import { Menu } from './parts/Menu'
 import { NeedsBox, Toast } from './parts/Needs'
@@ -41,6 +42,7 @@ export default function App() {
   const project = useStore((state) => state.project)
   const panel = useStore((state) => state.panel)
   const list = useStore((state) => state.list)
+  const sizes = useStore((state) => state.sizes)
   const drawer = useStore((state) => state.drawer)
   const carry = useStore((state) => (state.page === 'canvas' ? null : state.carry))
   // The canvas is there a moment later, or as soon as somebody wants to see it.
@@ -53,15 +55,15 @@ export default function App() {
   }, [])
   const Shown = SHOWN[page]
   return (
-    <main className="app" data-panel={panel} data-page={page} data-list={list} data-drawer={drawer}>
-      {list && <Side />}
+    <main className="app" data-panel={panel} data-page={page} data-list={list} data-drawer={drawer} style={widthsOf(sizes)}>
+      {list && <><Side /><Edge of="list" at="left" /></>}
       {list && <button type="button" className="list-back" aria-label="Close the list" onClick={() => set({ list: false })} />}
       <Top />
       {/* The canvas stays where it is under every page, so that nothing on it is lost. */}
       <section className="stage">
         {(drawn || page === 'canvas') && <><Canvas /><Rail /><MiniMap /></>}
       </section>
-      {page === 'canvas' && panel && <Panel />}
+      {page === 'canvas' && panel && <><Panel /><Edge of="chat" at="right" /></>}
       {Shown && <Safe key={`${page} ${project}`}><Suspense><Shown key={project} /></Suspense></Safe>}
       {drawer && <Suspense><Drawer /></Suspense>}
       {carry && <div className="carry" data-over={!!carry.over} style={{ left: carry.x, top: carry.y }}><Icon name="tasks" size={16} />{carry.title}</div>}

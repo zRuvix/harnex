@@ -44,6 +44,10 @@ export interface Agent {
   most?: number
   /** Its model and the like, where it differs from others on the same program. */
   options?: Record<string, string>
+  /** The server it may work on. */
+  server?: string
+  /** Others with the same word here try the same thing, and the person keeps the best. */
+  race?: string
 }
 
 export interface Found { id: Id; app: string; icon: IconName; detail: string; /** Cannot be chosen: it is not on this computer, and `detail` says how to get it, or it is `off`. */ missing?: boolean; /** The person turned it off. */ off?: boolean; /** Makes pictures by itself. */ draws?: boolean }
