@@ -7,9 +7,12 @@
 // No console window beside it on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod alerts;
+
 use harnex_core::{Change, Said};
 use harnex_server::{Options, Running, data_folder, start};
 use std::sync::Mutex;
+use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, RunEvent, Theme, UserAttentionType, WebviewUrl, WebviewWindowBuilder, ipc::CapabilityBuilder, window::Color};
 
 /// A Mac keeps the three lights people know. Everywhere else the page draws the keys.
@@ -19,9 +22,10 @@ const OWN_KEYS: bool = !cfg!(target_os = "macos");
 struct Harnex(Mutex<Option<Running>>);
 
 fn main() -> anyhow::Result<()> {
-    // Harnex starts this program again for its demo agent and for agents that need a bridge.
+    // Harnex starts this program again for its own agents and for agents that need a bridge.
     match std::env::args().nth(1).as_deref() {
         Some("demo-agent") => return Ok(tokio::runtime::Runtime::new()?.block_on(harnex_agents::demo::run())),
+        Some("agent") => return Ok(tokio::runtime::Runtime::new()?.block_on(harnex_server::own_agent())),
         Some("mcp-bridge") => return Ok(tokio::runtime::Runtime::new()?.block_on(harnex_agents::bridge::run())),
         _ => {}
     }
@@ -31,6 +35,7 @@ fn main() -> anyhow::Result<()> {
         // Whoever starts it twice gets the window that is there.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .setup(|app| {
+            alerts::prepare(&data_folder());
             let options = Options { data: data_folder(), port: 0, program: std::env::current_exe()?, browser_window: false };
             let running = match tauri::async_runtime::block_on(start(options)) {
                 Ok(running) => running,
@@ -55,6 +60,13 @@ fn main() -> anyhow::Result<()> {
                 // The page draws the bar and its keys. It has to know that it should.
                 .decorations(!OWN_KEYS)
                 .initialization_script(format!("window.harnexWindow = {OWN_KEYS}"))
+                // Links lead to the browser the person uses.
+                .on_new_window(|url, _| {
+                    if matches!(url.scheme(), "http" | "https") && let Err(why) = open::that_detached(url.as_str()) {
+                        tracing::warn!("The browser did not open: {why}");
+                    }
+                    NewWindowResponse::Deny
+                })
                 // The window shows Harnex and nothing else.
                 .on_navigation(move |url| url.scheme() == "blob" || (url.host_str() == Some("127.0.0.1") && url.port() == Some(port)))
                 .build()?;
@@ -93,13 +105,18 @@ fn show(app: &AppHandle) {
     }
 }
 
-/// An agent waits for an answer while the person looks at something else: the taskbar says so.
+/// An agent waits for an answer while the person looks at something else: the taskbar says so,
+/// and a notification says more, unless the person does not want it.
 fn call_when_asked(app: AppHandle, running: &Running) {
-    let mut events = running.engine.events();
+    let (engine, mut events) = (running.engine.clone(), running.engine.events());
     tauri::async_runtime::spawn(async move {
         loop {
             match events.recv().await {
                 Ok(event) => {
+                    let away = || app.get_webview_window("main").is_some_and(|window| !window.is_focused().unwrap_or(true));
+                    if let Change::Alert(alert) = &event.change && away() && engine.tell_about().outside {
+                        alerts::show(&app, &event.project, alert);
+                    }
                     let Change::Talk(talk) = &event.change else { continue };
                     let waits = matches!(&talk.what, Said::Ask { answer: None, reply: None, .. });
                     let window = app.get_webview_window("main");
