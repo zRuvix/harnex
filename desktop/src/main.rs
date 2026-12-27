@@ -31,9 +31,9 @@ struct Harnex(Mutex<Option<Running>>);
 fn main() -> anyhow::Result<()> {
     // Harnex starts this program again for its own agents and for agents that need a bridge.
     match std::env::args().nth(1).as_deref() {
-        Some("demo-agent") => return Ok(tokio::runtime::Runtime::new()?.block_on(harnex_agents::demo::run())),
-        Some("agent") => return Ok(tokio::runtime::Runtime::new()?.block_on(harnex_server::own_agent())),
-        Some("mcp-bridge") => return Ok(tokio::runtime::Runtime::new()?.block_on(harnex_agents::bridge::run())),
+        Some("demo-agent") => { tokio::runtime::Runtime::new()?.block_on(harnex_agents::demo::run()); return Ok(()) }
+        Some("agent") => { tokio::runtime::Runtime::new()?.block_on(harnex_server::own_agent()); return Ok(()) }
+        Some("mcp-bridge") => { tokio::runtime::Runtime::new()?.block_on(harnex_agents::bridge::run()); return Ok(()) }
         _ => {}
     }
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_env("HARNEX_LOG").unwrap_or_else(|_| "warn".into())).with_writer(std::io::stderr).init();
