@@ -80,6 +80,7 @@ pub(crate) fn routes() -> Router<App> {
         .route("/folders", get(folders))
         .route("/folders/near", get(near))
         .route("/settings", put(settings))
+        .route("/here", put(here))
         .route("/harnesses", get(harnesses))
         .route("/harnesses/{app}", put(set_harness).delete(drop_account))
         .route("/harnesses/{app}/account", post(add_account).put(name_account))
@@ -124,6 +125,7 @@ async fn hello(State(app): State<App>) -> Answer {
         "sizes": app.engine.store.setting::<Value>("sizes").map_err(Error::from)?.unwrap_or_else(|| json!({})),
         "folded": app.engine.store.setting::<Vec<String>>("folded").map_err(Error::from)?.unwrap_or_default(),
         "tell": app.engine.tell_about(),
+        "discord": app.engine.discord(),
         "servers": app.engine.servers(),
         "stopAtLimit": app.engine.store.setting::<bool>("stopAtLimit").map_err(Error::from)?.unwrap_or(true),
     }))
@@ -145,6 +147,11 @@ async fn folders(Query(Folder { path }): Query<Folder>) -> Answer {
 async fn near(State(app): State<App>) -> Answer {
     let known: Vec<String> = app.engine.store.projects().map_err(Error::from)?.into_iter().map(|project| project.path).collect();
     give(tokio::task::spawn_blocking(move || places::near(&known)).await.unwrap_or_default())
+}
+
+async fn here(State(app): State<App>, Json(here): Json<harnex_engine::Here>) -> Answer {
+    app.engine.person_is(here);
+    done()
 }
 
 async fn settings(State(app): State<App>, Json(new): Json<Value>) -> Answer {
@@ -173,6 +180,9 @@ async fn settings(State(app): State<App>, Json(new): Json<Value>) -> Answer {
     }
     if let Some(tell) = new.get("tell").and_then(|tell| serde_json::from_value::<harnex_engine::Tell>(tell.clone()).ok()) {
         app.engine.store.save_setting("tell", &tell).map_err(Error::from)?;
+    }
+    if let Some(shows) = new.get("discord").and_then(|shows| serde_json::from_value(shows.clone()).ok()) {
+        app.engine.show_on_discord(shows)?;
     }
     if let Some(most) = new["atOnce"].as_u64() {
         app.engine.store.save_setting("atOnce", &most.min(100)).map_err(Error::from)?;

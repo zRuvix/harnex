@@ -116,6 +116,7 @@ pub async fn start(options: Options) -> anyhow::Result<Running> {
     let (listener, port) = listen(&options).await?;
     let engine = Engine::new(Config { data: options.data, port, program: options.program, browser_window: options.browser_window, ssh: options.ssh })?;
     engine.watch_for_alerts();
+    engine.tell_discord();
     let key = new_key(24);
     let app = App { engine: engine.clone(), key: key.as_str().into(), port, found: Arc::new(std::sync::Mutex::new(Some((std::time::Instant::now(), look())))) };
     let inside = Router::new()
