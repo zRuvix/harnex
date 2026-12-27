@@ -39,7 +39,7 @@ export interface Fact { key: string; text: string; by: Id; at: number }
 /** What an agent does on a page right now, and where. `count` goes up with every step. */
 export interface Doing { what: string; x: number; y: number; count: number }
 /** An agent's tab in the browser. While it is `taken`, the person has the mouse. While it is `busy`, the agent uses it. */
-export interface Tab { owner: Id; url: string; title: string; loading: boolean; taken: boolean; busy?: boolean; doing?: Doing; /** What it shows in the sample. */ shot?: string }
+export interface Tab { /** Its agent and a number, like `ann:2`. */ id: string; number: number; owner: Id; /** The one its agent uses. */ front: boolean; url: string; title: string; loading: boolean; taken: boolean; busy?: boolean; doing?: Doing; /** What it shows in the sample. */ shot?: string }
 /** One thing an agent did, or `said` on the way there. */
 export interface Line { at: number; text: string; said?: boolean }
 /** Somebody an agent started for a part of its own work. */
@@ -63,8 +63,8 @@ export interface State {
   place: { path: string; by?: Id } | null
   facts: Fact[]
   tabs: Tab[]
-  /** Whose tab is watched. */
-  watched: Id | null
+  /** The tab that is watched, or the agent whose tab is. */
+  watched: string | null
   /** The task each one is on right now. */
   turns: Record<Id, number>
   /** Something did not work. Goes away by itself. */

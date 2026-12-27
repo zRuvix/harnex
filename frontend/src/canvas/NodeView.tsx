@@ -117,7 +117,7 @@ function PageNode({ owner }: { owner: string }) {
   // The canvas is under every page. Pictures only come while somebody sees it.
   const seen = useStore((state) => state.page === 'canvas')
   // Whoever leaves gives the mouse back, or the agent would wait forever.
-  useEffect(() => () => { if (seen && get().tabs.find((each) => each.owner === owner)?.taken) take(owner, false) }, [owner, seen])
+  useEffect(() => () => { const taken = seen && get().tabs.find((each) => each.owner === owner && each.taken); if (taken) take(taken.id, false) }, [owner, seen])
   const taken = !!tab?.taken
   return (
     <>
@@ -125,13 +125,13 @@ function PageNode({ owner }: { owner: string }) {
         <Icon name={icon ?? 'globe'} size={20} />
         <span className="node-name"><b>{tab?.title || tab?.url || 'A page'}</b><small>{taken ? `${name} waits for you` : tab?.busy ? `${name} is using it` : tab?.url || name}</small></span>
         {tab && <>
-          <button type="button" className="page-key" data-on={taken} onClick={() => take(owner, !taken)}>{taken ? 'Hand it back' : 'Take control'}</button>
-          <button type="button" className="page-key" aria-label="Open it large" title="Open it large" onClick={() => void go('browser', { watched: owner })}><Icon name="full" size={16} /></button>
-          <button type="button" className="page-key" aria-label="Close the page" title="Close the page" onClick={() => close(owner)}><Icon name="close" size={16} /></button>
+          <button type="button" className="page-key" data-on={taken} onClick={() => take(tab.id, !taken)}>{taken ? 'Hand it back' : 'Take control'}</button>
+          <button type="button" className="page-key" aria-label="Open it large" title="Open it large" onClick={() => void go('browser', { watched: tab.id })}><Icon name="full" size={16} /></button>
+          <button type="button" className="page-key" aria-label="Close the page" title="Close the page" onClick={() => close(tab.id)}><Icon name="close" size={16} /></button>
         </>}
       </header>
       {/* While the person uses the page, the canvas leaves the mouse and the wheel alone. */}
-      <div className="page-view" data-taken={taken} data-ui={taken || undefined}>{seen && tab && <Live tab={tab} />}</div>
+      <div className="page-view" data-taken={taken} data-ui={taken || undefined}>{seen && tab && <Live key={tab.id} tab={tab} />}</div>
     </>
   )
 }

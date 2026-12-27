@@ -1,17 +1,17 @@
 /** The page an agent has open, live. It is the same on the page of the browser and on the canvas. */
 import { useEffect, useRef, useState } from 'react'
-import type { Id } from '../crew'
 import { Icon } from '../icons'
 import { link, socket } from '../live/link'
 import { nameOf, type Doing, type Tab } from '../store'
 
 const W = 1280
 const H = 800
+const HELD = new Set(['Shift', 'Enter', 'Tab', 'Backspace', 'Delete', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'])
 
 export function Live({ tab }: { tab: Tab }) {
-  const { owner, taken, busy, doing } = tab
+  const { id, owner, taken, busy, doing } = tab
   return <>
-    {link.on ? <View owner={owner} taken={taken} /> : <Shot tab={tab} />}
+    {link.on ? <View id={id} name={nameOf(owner)} taken={taken} /> : <Shot tab={tab} />}
     {busy && !taken && doing && <Pointer doing={doing} name={nameOf(owner)} />}
   </>
 }
@@ -24,7 +24,7 @@ function Pointer({ doing, name }: { doing: Doing; name: string }) {
 }
 
 /** The page itself, picture by picture. */
-function View({ owner, taken }: { owner: Id; taken: boolean }) {
+function View({ id, name, taken }: { id: string; name: string; taken: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const line = useRef<WebSocket | null>(null)
   const [there, setThere] = useState(false)
@@ -32,7 +32,7 @@ function View({ owner, taken }: { owner: Id; taken: boolean }) {
     let over = false
     let again = 0
     const open = () => {
-      const live = socket(`/live/${owner}`)
+      const live = socket(`/live/${encodeURIComponent(id)}`)
       live.binaryType = 'blob'
       line.current = live
       let busy = false
@@ -54,31 +54,58 @@ function View({ owner, taken }: { owner: Id; taken: boolean }) {
     }
     open()
     return () => { over = true; clearTimeout(again); line.current?.close() }
-  }, [owner])
+  }, [id])
   const send = (what: object) => { if (taken && line.current?.readyState === 1) line.current.send(JSON.stringify(what)) }
   const place = (event: { clientX: number; clientY: number }) => { const box = canvas.current!.getBoundingClientRect(); return { x: Math.round(((event.clientX - box.left) / box.width) * W), y: Math.round(((event.clientY - box.top) / box.height) * H) } }
-  const moved = useRef(0)
+  // Of many moves in a row only some are sent, and always the last one.
+  const move = useRef<{ at: number; wait?: number; say?: { do: 'move'; x: number; y: number; held: number } }>({ at: 0 })
+  const moves = () => { const { say, wait } = move.current; clearTimeout(wait); if (say) send(say); move.current = { at: performance.now() } }
+  // Presses that follow each other quickly count, so that a word can be picked with two of them.
+  const last = useRef({ at: 0, x: 0, y: 0, button: 0, count: 0 })
+  const keys = useRef(new Set<string>())
+  /** Keys that are down come up, or the page would think that they are held for good. */
+  const letGo = () => { for (const key of keys.current) send({ do: 'held', key, down: false }); keys.current.clear() }
+  const BUTTON = [0, 2, 1]
   useEffect(() => {
     const element = canvas.current!
     const onWheel = (event: WheelEvent) => { if (!taken) return; event.preventDefault(); send({ do: 'wheel', ...place(event), dx: event.deltaX, dy: event.deltaY }) }
     element.addEventListener('wheel', onWheel, { passive: false })
     if (taken) element.focus()
-    return () => element.removeEventListener('wheel', onWheel)
+    return () => { clearTimeout(move.current.wait); letGo(); element.removeEventListener('wheel', onWheel) }
   }, [taken])
   return (
     <>
-      <canvas ref={canvas} width={W} height={H} tabIndex={taken ? 0 : -1} aria-label={`What ${nameOf(owner)} sees`}
-        onPointerDown={(event) => { if (!taken || event.button) return; event.currentTarget.focus(); event.currentTarget.setPointerCapture(event.pointerId); send({ do: 'down', ...place(event) }) }}
-        onPointerUp={(event) => { if (!event.button) send({ do: 'up', ...place(event) }) }}
-        onPointerMove={(event) => { if (event.timeStamp - moved.current > 30) { moved.current = event.timeStamp; send({ do: 'move', ...place(event) }) } }}
+      <canvas ref={canvas} width={W} height={H} tabIndex={taken ? 0 : -1} aria-label={`What ${name} sees`} onBlur={letGo} onContextMenu={(event) => { if (taken) { event.preventDefault(); event.stopPropagation() } }}
+        onPointerDown={(event) => {
+          if (!taken || event.button > 2) return
+          event.preventDefault()
+          event.currentTarget.focus()
+          event.currentTarget.setPointerCapture(event.pointerId)
+          moves()
+          const { x, y } = place(event)
+          const { at, count, ...old } = last.current
+          const again = event.timeStamp - at < 400 && old.button === event.button && Math.abs(old.x - x) < 6 && Math.abs(old.y - y) < 6
+          last.current = { at: event.timeStamp, x, y, button: event.button, count: again ? (count % 3) + 1 : 1 }
+          send({ do: 'down', x, y, button: BUTTON[event.button], count: last.current.count })
+        }}
+        onPointerUp={(event) => { moves(); if (event.button <= 2) send({ do: 'up', ...place(event), button: BUTTON[event.button], count: last.current.count }) }}
+        onPointerMove={(event) => { move.current.say = { do: 'move', ...place(event), held: event.buttons & 7 }; if (performance.now() - move.current.at > 15) moves(); else move.current.wait ??= window.setTimeout(moves, 15) }}
         onPaste={(event) => { const text = event.clipboardData.getData('text'); if (text) send({ do: 'text', text }) }}
         onKeyDown={(event) => {
           if (!taken || event.nativeEvent.isComposing) return
           if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') return
           event.stopPropagation()
           event.preventDefault()
-          if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) send({ do: 'text', text: event.key })
+          const alone = !event.ctrlKey && !event.metaKey && !event.altKey
+          // These go down and come up like on a keyboard, for games and the like.
+          if (alone && (/^[a-z0-9 ]$/i.test(event.key) || HELD.has(event.key)) && !(event.shiftKey && HELD.has(event.key) && event.key !== 'Shift')) { keys.current.add(event.key); send({ do: 'held', key: event.key, down: true }) }
+          else if (event.key.length === 1 && alone) send({ do: 'text', text: event.key })
           else if (!['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(event.key)) send({ do: 'key', key: `${event.ctrlKey || event.metaKey ? 'Control+' : ''}${event.altKey ? 'Alt+' : ''}${event.shiftKey && event.key.length > 1 ? 'Shift+' : ''}${event.key}` })
+        }}
+        onKeyUp={(event) => {
+          if (!taken) return
+          // With Shift let go first, a letter comes up as another one than went down.
+          for (const key of keys.current) if (key.toLowerCase() === event.key.toLowerCase()) { keys.current.delete(key); send({ do: 'held', key, down: false }) }
         }} />
       {!there && <p className="browser-wait">Waiting for the first picture</p>}
     </>

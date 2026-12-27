@@ -122,11 +122,11 @@ export function nodeItems(id: Id): { title: string; items: Item[] } {
   ] }
   const tab = get().tabs.find(({ owner }) => `page-${owner}` === id)
   if (tab) return { title: tab.title || 'A page', items: [
-    { label: tab.taken ? 'Hand it back' : 'Take control', icon: 'pointer', run: () => take(tab.owner, !tab.taken) },
-    { label: 'Load it again', icon: 'reload', run: () => step(tab.owner, 'reload') },
-    { label: 'Open it large', icon: 'full', run: () => void go('browser', { watched: tab.owner }) },
+    { label: tab.taken ? 'Hand it back' : 'Take control', icon: 'pointer', run: () => take(tab.id, !tab.taken) },
+    { label: 'Load it again', icon: 'reload', run: () => step(tab.id, 'reload') },
+    { label: 'Open it large', icon: 'full', run: () => void go('browser', { watched: tab.id }) },
     ...nodeCommon([id]), '-',
-    { label: 'Close the page', icon: 'trash', danger: true, keys: 'Del', disabled: !!nodeOf(id)?.locked, run: () => close(tab.owner) },
+    { label: 'Close the page', icon: 'trash', danger: true, keys: 'Del', disabled: !!nodeOf(id)?.locked, run: () => close(tab.id) },
   ] }
   const task = get().tasks.find((each) => `task-${each.id}` === id)
   if (task) return { title: task.title, items: [...taskItems(task.id).items.slice(0, -2), { label: 'Duplicate', icon: 'copy', keys: mod('D'), run: () => copy([id]) }, ...nodeCommon([id]), ...taskItems(task.id).items.slice(-2)] }

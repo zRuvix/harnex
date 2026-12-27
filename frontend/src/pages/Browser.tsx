@@ -6,32 +6,41 @@ import { Bare } from '../parts/Bars'
 import { Live } from '../parts/Live'
 import { Key, menuAt, menuUnder, tint } from '../parts/Ui'
 import { agentOf, get, nameOf, set, useStore, type Tab } from '../store'
-import { DOES, close, step, take, visit } from '../tabs'
+import { DOES, another, close, step, take, visit } from '../tabs'
 
 /** What agents see on the web, live. The page glows while an agent uses it, and the person can take control at any time. */
 export function Browser() {
   const tabs = useStore((state) => state.tabs)
   const watched = useStore((state) => state.watched)
-  const tab = tabs.find(({ owner }) => owner === watched) ?? tabs.find(({ busy }) => busy) ?? tabs[0]
+  const whose = watched?.split(':')[0]
+  const tab = tabs.find(({ id }) => id === watched) ?? tabs.find(({ owner }) => owner === whose) ?? tabs.find(({ busy }) => busy) ?? tabs[0]
   // Whoever is watched stays watched while others come and go.
-  useEffect(() => { if (tab && tab.owner !== get().watched) set({ watched: tab.owner }) }, [tab?.owner])
+  useEffect(() => { if (tab && tab.id !== get().watched) set({ watched: tab.id }) }, [tab?.id])
+  // When its agent goes on in another tab, whoever watched it work goes along.
+  const front = tab && tabs.find(({ owner, front }) => front && owner === tab.owner)?.id
+  const was = useRef(front)
+  useEffect(() => { if (front && was.current === get().watched && was.current?.split(':')[0] === front.split(':')[0]) set({ watched: front }); was.current = front }, [front])
+  const row = [...tabs].sort((a, b) => (a.owner === b.owner ? a.number - b.number : 0))
   if (!browserHere()) return <div className="page scroll"><h1>Browser</h1><p className="none">There is no Chrome, Edge or Chromium on this computer. Install one of them, and agents can use the web.</p></div>
   return (
     <div className="page browser-page">
       <div className="browser-tabs" role="tablist" aria-label="Pages">
-        {tabs.map((each) => {
+        {row.map((each) => {
           const agent = agentOf(each.owner)
           return (
-            <button key={each.owner} type="button" role="tab" className="browser-tab" aria-selected={each === tab} data-busy={!!each.busy && !each.taken} style={tint(agent?.color ?? '#fff')} title={each.title || each.url} onClick={() => set({ watched: each.owner })} onContextMenu={(event) => menuAt(event, { title: `The page of ${nameOf(each.owner)}`, items: [{ label: each.taken ? 'Hand it back' : 'Take control', icon: 'pointer', run: () => take(each.owner, !each.taken) }, { label: 'Load it again', icon: 'reload', run: () => step(each.owner, 'reload') }, '-', { label: 'Close the page', icon: 'trash', danger: true, run: () => close(each.owner) }] })}>
-              <Icon name={agent?.icon ?? 'globe'} size={18} /><span>{each.title || each.url || 'An empty page'}</span>{each.taken ? <b>You</b> : each.busy && <i className="live" aria-label="In use" />}
-            </button>
+            <div key={each.id} className="browser-tab-of"><button type="button" role="tab" className="browser-tab" aria-selected={each === tab} data-busy={!!each.busy && !each.taken} style={tint(agent?.color ?? '#fff')} title={each.title || each.url} onClick={() => set({ watched: each.id })} onAuxClick={(event) => { if (event.button === 1) close(each.id) }} onContextMenu={(event) => menuAt(event, { title: `The page of ${nameOf(each.owner)}`, items: [{ label: each.taken ? 'Hand it back' : 'Take control', icon: 'pointer', run: () => take(each.id, !each.taken) }, { label: 'Load it again', icon: 'reload', run: () => step(each.id, 'reload') }, { label: 'New tab', icon: 'plus', run: () => void another(each.owner) }, '-', { label: 'Close the page', icon: 'trash', danger: true, run: () => close(each.id) }] })}>
+              <Icon name={agent?.icon ?? 'globe'} size={18} /><span>{each.title || (blank(each.url) ? 'New tab' : each.url)}</span>{each.taken ? <b>You</b> : each.busy && <i className="live" aria-label="In use" />}
+            </button><Bare icon="close" size={14} label={`Close ${each.title || 'this tab'}`} onClick={() => close(each.id)} /></div>
           )
         })}
+        {tab && <Bare icon="plus" size={18} label={`New tab for ${nameOf(tab.owner)}`} onClick={() => void another(tab.owner)} />}
       </div>
-      {tab ? <Page key={tab.owner} tab={tab} /> : <None />}
+      {tab ? <Page key={tab.id} tab={tab} /> : <None />}
     </div>
   )
 }
+
+const blank = (url: string) => !url || url === 'about:blank'
 
 function None() {
   const agents = useStore((state) => state.agents)
@@ -53,24 +62,27 @@ function None() {
 
 
 function Page({ tab }: { tab: Tab }) {
-  const { owner, taken, busy, doing } = tab
+  const { id, owner, taken, busy, doing } = tab
   const agent = useStore((state) => state.agents.find(({ id }) => id === owner))
-  const [url, setUrl] = useState(tab.url)
+  const shown = blank(tab.url) ? '' : tab.url
+  const [url, setUrl] = useState(shown)
   const field = useRef<HTMLInputElement>(null)
-  useEffect(() => { if (document.activeElement !== field.current) setUrl(tab.url) }, [tab.url])
+  useEffect(() => { if (document.activeElement !== field.current) setUrl(shown) }, [shown])
+  // A new tab waits for an address.
+  useEffect(() => { if (!shown && !busy) field.current?.focus() }, [])
   // Whoever leaves the page gives the mouse back, or the agent would wait forever.
-  useEffect(() => () => { if (get().tabs.find((each) => each.owner === owner)?.taken) take(owner, false) }, [owner])
+  useEffect(() => () => { if (get().tabs.find((each) => each.id === id)?.taken) take(id, false) }, [id])
   const name = nameOf(owner)
   const uses = !!busy && !taken
   return (
     <div className="browser" style={tint(agent?.color ?? '#fff')} data-taken={taken} data-uses={uses}>
-      <form className="browser-bar" onSubmit={(event) => { event.preventDefault(); field.current?.blur(); if (url.trim()) visit(owner, url.trim()) }}>
-        <Bare icon="back" label="Back" size={18} onClick={() => step(owner, 'back')} />
-        <Bare icon="right" label="Forward" size={18} onClick={() => step(owner, 'forward')} />
-        <Bare icon="reload" label="Load it again" size={18} onClick={() => step(owner, 'reload')} />
-        <label className="find-in"><input ref={field} value={url} aria-label="The address" spellCheck={false} autoComplete="off" onChange={(event) => setUrl(event.target.value)} onFocus={(event) => event.target.select()} />{tab.loading && <small>Loading</small>}</label>
+      <form className="browser-bar" onSubmit={(event) => { event.preventDefault(); field.current?.blur(); if (url.trim()) visit(id, url.trim()) }}>
+        <Bare icon="back" label="Back" size={18} onClick={() => step(id, 'back')} />
+        <Bare icon="right" label="Forward" size={18} onClick={() => step(id, 'forward')} />
+        <Bare icon="reload" label="Load it again" size={18} onClick={() => step(id, 'reload')} />
+        <label className="find-in"><input ref={field} value={url} aria-label="The address" placeholder="An address, like localhost:3000" spellCheck={false} autoComplete="off" onChange={(event) => setUrl(event.target.value)} onFocus={(event) => event.target.select()} />{tab.loading && <small>Loading</small>}</label>
         <Bare icon="chat" label={`Open the chat with ${name}`} size={19} onClick={() => chat(owner)} />
-        <Bare icon="close" label="Close the page" size={19} onClick={() => close(owner)} />
+        <Bare icon="close" label="Close the page" size={19} onClick={() => close(id)} />
       </form>
       <div className="browser-floor">
         <div className="browser-frame">
@@ -81,7 +93,7 @@ function Page({ tab }: { tab: Tab }) {
           <div className="browser-pill" role="status">
             {taken ? <Icon name="user" size={19} /> : <Icon name={agent?.icon ?? 'cpu'} size={19} />}
             <span><b>{taken ? 'You have control' : uses ? `${name} is using this page` : `${name} is through with this page for now`}</b><small>{taken ? `${name} waits until you hand it back` : uses ? `It ${DOES[doing?.what ?? ''] ?? 'works on it'}` : 'You can use it too'}</small></span>
-            <Key icon={taken ? 'undo' : 'hand'} main onClick={() => take(owner, !taken)}>{taken ? 'Hand it back' : 'Take control'}</Key>
+            <Key icon={taken ? 'undo' : 'hand'} main onClick={() => take(id, !taken)}>{taken ? 'Hand it back' : 'Take control'}</Key>
           </div>
         </div>
       </div>

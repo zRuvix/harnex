@@ -18,7 +18,7 @@ const tabOf = (owner: Id) => get().tabs.find((tab) => tab.owner === owner)
 let count = 0
 async function open(owner: Id, url: string, title: string, shot: string) {
   await turn(owner)
-  const tab: Tab = { owner, url, title, loading: true, taken: false, busy: true, doing: { what: 'open', x: 640, y: 400, count: ++count }, shot }
+  const tab: Tab = { id: `${owner}:1`, number: 1, front: true, owner, url, title, loading: true, taken: false, busy: true, doing: { what: 'open', x: 640, y: 400, count: ++count }, shot }
   set(({ tabs }) => ({ tabs: [...tabs.filter((each) => each.owner !== owner), tab] }))
   log(owner, `Opened ${url}`)
   await wait(500, owner)
