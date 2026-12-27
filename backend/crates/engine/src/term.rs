@@ -135,7 +135,7 @@ pub fn shells() -> Vec<Shell> {
     }
 }
 
-fn home() -> PathBuf {
+pub(crate) fn home() -> PathBuf {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).filter(|path| path.is_dir()).unwrap_or_else(std::env::temp_dir)
 }
 
@@ -198,7 +198,7 @@ impl Engine {
         self.start_terminal(command, &home(), name, new)
     }
 
-    fn start_terminal(self: &Arc<Self>, mut command: CommandBuilder, folder: &Path, name: String, new: NewTerm) -> Result<TermShown> {
+    pub(crate) fn start_terminal(self: &Arc<Self>, mut command: CommandBuilder, folder: &Path, name: String, new: NewTerm) -> Result<TermShown> {
         if self.terms.lock().unwrap().len() >= MOST {
             return no("There are many terminals already. Close one of them first.");
         }

@@ -77,6 +77,12 @@ pub struct Agent {
     /// it is set for the program.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub options: BTreeMap<String, String>,
+    /// The person's server it may work on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    /// It does the same as others that carry the same word here, and the person keeps the best.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub race: Option<String>,
     /// The conversation the program keeps, so that it can go on after a restart.
     #[serde(default, skip_serializing)]
     pub session: Option<String>,
@@ -337,6 +343,20 @@ pub enum ChangeState {
     Back,
     /// It was kept, and then the person took it out of the folder again.
     Undone,
+    /// Nobody wanted it.
+    Dropped,
+}
+
+/// What somebody else thought of a change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look {
+    /// The program that read it, by its name for people.
+    pub by: String,
+    pub icon: String,
+    /// Whether it found nothing wrong.
+    pub fine: bool,
+    pub text: String,
+    pub at: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -370,6 +390,9 @@ pub struct ChangeSet {
     pub checks: Vec<Check>,
     pub base: String,
     pub head: String,
+    /// A second look at it, as long as it is still about these lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
     /// What keeping it did to the folder. It is needed to undo that.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wrote: Vec<Wrote>,

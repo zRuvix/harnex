@@ -38,6 +38,8 @@ pub struct NewAgent {
     pub most: Option<u32>,
     #[serde(default)]
     pub options: BTreeMap<String, String>,
+    pub server: Option<String>,
+    pub race: Option<String>,
 }
 
 impl NewAgent {
@@ -45,7 +47,7 @@ impl NewAgent {
         // It becomes the name of a folder and of a branch.
         let id: String = self.id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(60).collect();
         let id = id.trim_start_matches('-');
-        Agent { id: if id.is_empty() || id == YOU { format!("a{}", crate::new_key(5)) } else { id.into() }, runs_on: engine.name_of(&self.app), name: self.name, title: None, icon: if self.icon.is_empty() { harnex_agents::harness(&self.app).map_or("cpu", |app| app.icon).into() } else { self.icon }, app: self.app, color: self.color, may: self.may, held: false, rules: self.rules, most: self.most, options: self.options, session: None }
+        Agent { id: if id.is_empty() || id == YOU { format!("a{}", crate::new_key(5)) } else { id.into() }, runs_on: engine.name_of(&self.app), name: self.name, title: None, icon: if self.icon.is_empty() { harnex_agents::harness(&self.app).map_or("cpu", |app| app.icon).into() } else { self.icon }, app: self.app, color: self.color, may: self.may, held: false, rules: self.rules, most: self.most, options: self.options, server: self.server.filter(|id| engine.server(id).is_ok()), race: self.race.filter(|race| race.len() <= 60), session: None }
     }
 }
 
@@ -74,6 +76,9 @@ pub enum Decision {
     Keep {
         #[serde(default)]
         undo: HashSet<String>,
+        /// Out of a race this one was the best. What the others made goes.
+        #[serde(default)]
+        best: bool,
     },
     /// Sends it back with a word on what is wrong. The agent goes on from there.
     Back { text: String },
@@ -89,6 +94,9 @@ pub enum Decision {
 pub struct ShownChange {
     #[serde(flatten)]
     pub change: ChangeSet,
+    /// Who is taking a second look at it right now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub looking: Option<String>,
     pub files: Vec<harnex_work::Changed>,
 }
 
@@ -102,6 +110,7 @@ impl Room {
             self.engine.store.save_project(&state.project)?;
             self.emit(Change::Project(state.project.clone()));
             if paused {
+                state.calls.clear();
                 state.runners.values().for_each(|runner| runner.stop());
             }
         }
@@ -139,7 +148,7 @@ impl Room {
     pub fn edit_agent(&self, id: &str, edit: &serde_json::Value) -> Result<Agent> {
         let before = self.agent(id)?;
         let mut whole = serde_json::to_value(&before).map_err(harnex_store::Error::from)?;
-        for key in ["name", "title", "color", "icon", "may", "rules", "most", "held", "options", "app"] {
+        for key in ["name", "title", "color", "icon", "may", "rules", "most", "held", "options", "server", "race", "app"] {
             if let Some(value) = edit.get(key) {
                 whole[key] = value.clone();
             }
@@ -157,6 +166,9 @@ impl Room {
             self.engine.prepare(app);
         }
         let new: Agent = serde_json::from_value(whole).map_err(|why| Error::No(format!("That does not fit: {why}")))?;
+        if new.server != before.server && let Some(server) = &new.server {
+            self.engine.server(server)?;
+        }
         if new.name.trim().is_empty() {
             return no("It needs a name");
         }
@@ -164,6 +176,9 @@ impl Room {
         // Taking a right away takes back what was once allowed for good, or it would mean nothing.
         if before.may != agent.may {
             self.engine.store.forbid_again(id)?;
+        }
+        if agent.held && !before.held || before.server != agent.server {
+            self.end_calls(id);
         }
         if agent.held && !before.held {
             if let Some(runner) = self.state().runners.get(id) {
@@ -173,7 +188,7 @@ impl Room {
             self.mood(id, Mood::Idle);
         }
         // Its instructions and its mode were set when it started, so it starts again with the new ones.
-        if (&before.rules, &before.name, before.may, &before.app, &before.options) != (&agent.rules, &agent.name, agent.may, &agent.app, &agent.options)
+        if (&before.rules, &before.name, before.may, &before.app, &before.options, &before.server) != (&agent.rules, &agent.name, agent.may, &agent.app, &agent.options, &agent.server)
             && let Some(runner) = self.state().runners.get(id) {
                 runner.refresh();
             }
@@ -181,9 +196,15 @@ impl Room {
         Ok(agent)
     }
 
+    /// Ends what it runs on a server.
+    fn end_calls(&self, id: &str) {
+        self.state().calls.retain(|(who, ..)| who != id);
+    }
+
     /// Ends what it is doing right now. It then waits for the next message.
     pub fn interrupt(&self, id: &str) -> Result<()> {
         self.agent(id)?;
+        self.end_calls(id);
         if let Some(runner) = self.state().runners.get(id) {
             runner.interrupt();
         }
@@ -213,6 +234,8 @@ impl Room {
             state.plans.remove(id);
             state.helpers.retain(|helper| helper.agent != id);
             state.waiting.retain(|(who, _)| who != id);
+            state.calls.retain(|(who, ..)| who != id);
+            state.checked.remove(id);
             for task in state.tasks.iter_mut().filter(|task| task.open() && task.owner.as_deref() == Some(id)) {
                 task.owner = None;
                 self.engine.store.save_task(&self.id, task)?;
@@ -225,6 +248,7 @@ impl Room {
             runner.end().await;
         }
         self.engine.close_tab(id).await;
+        self.engine.close_ways(|way| way.is_of(id));
         // Windows keeps a folder as long as somebody is in it.
         self.engine.close_terminals(|term| term.agent.as_deref() == Some(id)).await;
         self.work.forget(id).await?;
@@ -376,8 +400,8 @@ impl Room {
     pub async fn changes(&self) -> Result<Vec<ShownChange>> {
         let mut shown = vec![];
         for change in self.engine.store.changes(&self.id)?.into_iter().rev().take(40) {
-            let files = if matches!(change.state, ChangeState::Kept | ChangeState::Undone) { vec![] } else { self.work.parts(&change.base, &change.head).await.unwrap_or_default() };
-            shown.push(ShownChange { change, files });
+            let files = if matches!(change.state, ChangeState::Kept | ChangeState::Undone | ChangeState::Dropped) { vec![] } else { self.work.parts(&change.base, &change.head).await.unwrap_or_default() };
+            shown.push(ShownChange { looking: self.state().looks.get(&change.id).cloned(), change, files });
         }
         Ok(shown)
     }
@@ -402,16 +426,20 @@ impl Room {
         match (&decision, change.state) {
             (Decision::Undo, ChangeState::Kept) if change.wrote.is_empty() => return no("There is nothing to undo"),
             (Decision::Undo, ChangeState::Kept) | (Decision::Again, ChangeState::Undone) => {}
-            (Decision::Undo | Decision::Again, _) | (_, ChangeState::Kept | ChangeState::Undone) => return no("That was decided already"),
+            (Decision::Undo | Decision::Again, _) | (_, ChangeState::Kept | ChangeState::Undone | ChangeState::Dropped) => return no("That was decided already"),
             _ => {}
         }
         let mut written = vec![];
         match decision {
-            Decision::Keep { undo } => {
+            Decision::Keep { undo, best } => {
                 change.wrote = self.work.keep(&change.by, &change.base, &change.head, &undo).await?;
                 written = change.wrote.iter().map(|file| file.path.clone()).collect();
                 self.remember_kept(&change.title, &change.by, &written);
                 change.state = ChangeState::Kept;
+                if best {
+                    let (room, by) = (self.clone(), change.by.clone());
+                    tokio::spawn(async move { room.end_race(&by).await });
+                }
             }
             Decision::Drop => {
                 let busy = self.state().turns.contains_key(&change.by);
@@ -419,7 +447,7 @@ impl Room {
                     return no("It is working in there right now. Pause it first.");
                 }
                 self.work.throw_away(&change.by).await?;
-                change.state = ChangeState::Kept;
+                change.state = ChangeState::Dropped;
             }
             Decision::Undo => {
                 written = self.work.put_back(&change.wrote, false).await?;

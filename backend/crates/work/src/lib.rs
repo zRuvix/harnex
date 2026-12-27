@@ -242,6 +242,39 @@ impl Work {
         Ok(Some((base, head)))
     }
 
+    /// The files in an agent's copy that belong to the project, and whether each is a program. What
+    /// is ignored is not among them, and neither are keys and what tools made.
+    pub async fn files_of(&self, agent: &str) -> Result<Vec<(String, bool)>> {
+        check_name(agent)?;
+        let _turn = self.turn.lock().await;
+        let copy = self.copy_of(agent);
+        let list = |args: &[&str]| {
+            let mut list = self.command();
+            list.arg("--git-dir").arg(&self.git).arg("--work-tree").arg(&copy).current_dir(&copy).env("GIT_INDEX_FILE", self.index_of(agent)).args(["ls-files", "-z"]).args(args);
+            list
+        };
+        let (mut known, mut new) = (list(&["--cached", "--stage"]), list(&["--others", "--exclude-standard"]));
+        let (known, new) = tokio::join!(run(&mut known, None), run(&mut new, None));
+        let (known, new) = (known?, new?);
+        let lines = |bytes: &[u8]| String::from_utf8_lossy(bytes).split('\0').filter(|line| !line.is_empty()).map(Into::into).collect::<Vec<String>>();
+        let known = lines(&known).into_iter().filter_map(|line| { let (mode, path) = line.split_once('\t')?; Some((path.to_string(), mode.starts_with("100755"))) });
+        Ok(known.chain(lines(&new).into_iter().map(|path| (path, false))).filter(|(path, _)| std::fs::symlink_metadata(copy.join(path)).is_ok_and(|about| about.is_file()) && !is_private(path)).collect())
+    }
+
+    /// Puts a file that comes from somewhere else into an agent's copy.
+    pub fn put(&self, agent: &str, path: &str, bytes: &[u8]) -> Result<()> {
+        check_name(agent)?;
+        // The folders that are lent lead into the real project.
+        if path.split('/').any(|part| LENT.contains(&part)) || is_private(path) {
+            return Err(Error::Folder(format!("{path} cannot be written from there")));
+        }
+        let place = place_in(&self.copy_of(agent), path)?;
+        if let Some(folder) = place.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        Ok(std::fs::write(place, bytes)?)
+    }
+
     /// The difference between two states, in files and parts.
     pub async fn parts(&self, base: &str, head: &str) -> Result<Vec<Changed>> {
         let text = self.git(["diff", "--no-color", "--no-ext-diff", "--no-renames", "--unified=3", check_state(base)?, check_state(head)?, "--"]).await?;
@@ -498,6 +531,13 @@ fn place_in(root: &Path, path: &str) -> Result<PathBuf> {
         // A folder on the way may be a link that leads out.
         let inside = place.ancestors().skip(1).find(|folder| folder.exists()).and_then(|folder| folder.canonicalize().ok()).zip(root.canonicalize().ok()).is_some_and(|(folder, project)| folder.starts_with(project));
         if safe && inside && !place.is_symlink() { Ok(place) } else { Err(Error::Folder(format!("{path} is not a place in this project"))) }
+}
+
+/// Files with keys and passwords in them, also when the project itself does not leave them out.
+fn is_private(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    let env = (name == ".env" || name.starts_with(".env.")) && ![".example", ".sample", ".template"].iter().any(|end| name.ends_with(end));
+    env || name.starts_with("id_rsa") || name.starts_with("id_ed25519") || name.ends_with(".pem") || name.ends_with(".key")
 }
 
 fn check_name(name: &str) -> Result<()> {

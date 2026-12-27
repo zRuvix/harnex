@@ -31,7 +31,7 @@ fn main() -> anyhow::Result<()> {
 
 async fn serve(mut args: impl Iterator<Item = String>) -> anyhow::Result<()> {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_env("HARNEX_LOG").unwrap_or_else(|_| "warn".into())).with_writer(std::io::stderr).init();
-    let mut options = Options { data: data_folder(), port: 0, program: std::env::current_exe()?, browser_window: false };
+    let mut options = Options { data: data_folder(), port: 0, program: std::env::current_exe()?, browser_window: false, ssh: std::env::var_os("HARNEX_SSH").map(Into::into) };
     let mut open = true;
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| anyhow::anyhow!("{arg} needs a value"));

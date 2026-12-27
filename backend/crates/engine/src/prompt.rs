@@ -27,6 +27,12 @@ pub(crate) fn rules(room: &Room, agent: &Agent, ask_for_no_helpers: bool) -> Str
     } else if room.engine.setup(&agent.app).helpers {
         text.push_str("- When a task has parts that can be done side by side, you may start helpers of your own for them, the way you usually do.\n");
     }
+    if let Some(server) = room.engine.server_of(agent) {
+        text.push_str(&format!("- You have a server of the person, called \"{}\". Change files here as always, and use `server_run` to build, test and run things there: your changes go there by themselves. `server_get` brings back what came to be there, and `server_open` lets you look at a port of it with the browser. It is a real computer of theirs: stay in your folder, and ask before you install or change anything outside of it. Use nothing else to get there.\n", server.name));
+    }
+    if agent.race.is_some() {
+        text.push_str("- Others were given the same task at the same time, each alone, and the person keeps the best. Do not look at theirs or write to them. Do it your way and check it well.\n");
+    }
     if let Some(own) = agent.rules.as_deref().filter(|own| !own.trim().is_empty()) {
         text.push_str(&format!("\nWhat the person asks of you\n{}\n", own.trim()));
     }

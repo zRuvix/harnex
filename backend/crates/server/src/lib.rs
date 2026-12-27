@@ -25,6 +25,8 @@ pub struct Options {
     /// The program that is started again as a bridge and as one of Harnex's own agents.
     pub program: PathBuf,
     pub browser_window: bool,
+    /// Another `ssh` than the one that is found on this computer.
+    pub ssh: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -81,7 +83,7 @@ pub async fn start(options: Options) -> anyhow::Result<Running> {
     }
     let listener = TcpListener::bind(("127.0.0.1", options.port)).await?;
     let port = listener.local_addr()?.port();
-    let engine = Engine::new(Config { data: options.data, port, program: options.program, browser_window: options.browser_window })?;
+    let engine = Engine::new(Config { data: options.data, port, program: options.program, browser_window: options.browser_window, ssh: options.ssh })?;
     engine.watch_for_alerts();
     let key = new_key(24);
     let app = App { engine: engine.clone(), key: key.as_str().into(), port };

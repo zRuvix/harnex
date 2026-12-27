@@ -14,6 +14,8 @@ use std::{path::Path, sync::Arc, time::Duration};
 /// Many agents give a tool one minute. An answer that takes longer comes as a message.
 const PATIENCE: Duration = Duration::from_secs(45);
 
+const SERVER: &str = "Runs a command on the server the person gave you. What you changed in your folder goes there first by itself, so never copy files yourself. Your folder there is kept, with what was installed in it. If it takes longer than a moment, the answer comes as a message. For something that goes on running, like a dev server, end with `> dev.log 2>&1 &`.";
+
 /// What a tool gives back: text, and sometimes a picture.
 type Content = Vec<Value>;
 fn text(text: impl Into<String>) -> Result<Content> {
@@ -40,6 +42,9 @@ pub fn list(room: &Room, agent: &str) -> Value {
         tool("remember", "Writes something down that the whole team should still know tomorrow. An empty text takes it out.", json!({ "name": s("A short name for it"), "text": s("What to remember") }), &["name", "text"], false),
         tool("recall", "Everything the team has written down.", json!({}), &[], true),
         tool("ask_person", "Asks the person something only they can decide. Waits a moment for the answer. If it takes longer, it comes as a message.", json!({ "question": s("One question, short and complete"), "yes_or_no": { "type": "boolean", "description": "True when yes or no is enough" } }), &["question"], false),
+        tool("server_run", SERVER, json!({ "command": s("What to run. It runs in your folder there, with bash when there is one"), "minutes": { "type": "integer", "description": "How long it may take. 10 if left out, at most 60" } }), &["command"], false),
+        tool("server_get", "Brings files that came to be on the server into your folder here, like a lock file or generated code. What is not brought is not part of your change.", json!({ "paths": names("Files or folders, as they are called in your folder there") }), &["paths"], false),
+        tool("server_open", "Makes a port of the server reachable from this computer and gives you the address. For looking with the browser at something that runs there.", json!({ "port": { "type": "integer" } }), &["port"], false),
         tool("browser_open", "Opens a page in your tab of the browser and gives it to you as short lines. What you can press has a name like e12.", json!({ "url": s("The address") }), &["url"], false),
         tool("browser_read", "Reads the page that is open again, or reads on.", json!({ "from": { "type": "integer", "description": "Where to read on" } }), &[], true),
         tool("browser_click", "Presses something on the page.", json!({ "name": s("Its name, like e12") }), &["name"], false),
@@ -53,6 +58,10 @@ pub fn list(room: &Room, agent: &str) -> Value {
         tool("browser_errors", "What went wrong on the page since you last asked: errors in its scripts, and what did not load. For pages you are building.", json!({}), &[], true),
         tool("browser_picture", "Takes a picture of the page, shows it to you and puts it on the shelf.", json!({ "note": s("What it shows") }), &[], false),
     ]);
+    let there = room.agent(agent).ok().and_then(|agent| room.engine.server_of(&agent)).is_some();
+    if let (Some(all), false) = (all.as_array_mut(), there) {
+        all.retain(|tool| !tool["name"].as_str().is_some_and(|name| name.starts_with("server_")));
+    }
     if let (Some(all), true) = (all.as_array_mut(), room.agent(agent).is_ok_and(|agent| room.engine.gives_helpers(&agent.app))) {
         all.push(tool("helper", "Starts a helper of your own for one part of the work, and gives you its answer. Call it several times at once for parts that can be done side by side. If it takes longer, the answer comes as a message.", json!({ "title": s("What it does, in a few words"), "work": s("Everything it needs to know. It has not read anything of your conversation.") }), &["title", "work"], false));
     }
@@ -256,6 +265,23 @@ async fn team(room: &Arc<Room>, agent: &str, name: &str, args: &Value) -> Result
                 }
             }
         }
+        "server_run" => {
+            let command = needed(args, "command")?.to_string();
+            let minutes = args["minutes"].as_u64().unwrap_or(10);
+            let title = crate::runner::short(&command, 80);
+            let work = { let (room, agent) = (room.clone(), agent.to_string()); async move { room.run_there(&agent, &command, minutes).await } };
+            or_later(room, agent, current, format!("`{title}` on the server is through"), work).await
+        }
+        "server_get" => {
+            let paths = words(args, "paths");
+            let work = { let (room, agent) = (room.clone(), agent.to_string()); async move { room.get_there(&agent, &paths).await } };
+            or_later(room, agent, current, "What you wanted from the server".into(), work).await
+        }
+        "server_open" => {
+            let port = args["port"].as_u64().and_then(|port| u16::try_from(port).ok()).filter(|port| *port > 0).ok_or(Error::Missing("The number of the port"))?;
+            let work = { let (room, agent) = (room.clone(), agent.to_string()); async move { room.open_there(&agent, port).await } };
+            or_later(room, agent, current, "The port of the server".into(), work).await
+        }
         "files" => {
             let files = room.state().files.clone();
             let lines: Vec<String> = files.iter().rev().take(60).map(|file| format!("{}: {} ({}, {} KB, from {}){}", file.id, file.name, file.mime, file.size.div_ceil(1024), room.name_of(&file.by), if file.note.is_empty() { String::new() } else { format!(": {}", file.note) })).collect();
@@ -318,6 +344,28 @@ async fn team(room: &Arc<Room>, agent: &str, name: &str, args: &Value) -> Result
             }
         }
         _ => no(format!("There is no tool called {name}")),
+    }
+}
+
+/// Gives the answer at once when it comes soon, and as a message when it does not.
+async fn or_later(room: &Arc<Room>, agent: &str, current: Option<i64>, about: String, work: impl Future<Output = Result<String>> + Send + 'static) -> Result<Content> {
+    let mut work = tokio::spawn(work);
+    match tokio::time::timeout(PATIENCE, &mut work).await {
+        Ok(done) => text(done.map_err(|_| Error::No("It was stopped".into()))??),
+        Err(_) => {
+            room.state().waiting.push((agent.into(), current));
+            let (room, agent) = (room.clone(), agent.to_string());
+            tokio::spawn(async move {
+                let said = match work.await { Ok(Ok(said)) => said, Ok(Err(why)) => format!("It did not work: {why}"), Err(_) => "It was stopped.".into() };
+                let mut state = room.state();
+                if let Some(at) = state.waiting.iter().position(|(who, about)| *who == agent && *about == current) {
+                    state.waiting.remove(at);
+                }
+                drop(state);
+                room.queue(&agent, Job::answer(&agent, format!("{about}:\n{said}"), current));
+            });
+            text("It is still at it. The answer comes to you as a message. Go on with something else, or end your turn.")
+        }
     }
 }
 

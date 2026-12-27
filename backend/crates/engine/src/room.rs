@@ -36,6 +36,12 @@ pub(crate) struct State {
     pub words: BTreeMap<String, String>,
     /// Who waits for an answer, and for which of its tasks. Such a task is not done yet.
     pub waiting: Vec<(String, Option<i64>)>,
+    /// What runs on servers right now: for whom, its name, and what ends it when it is let go.
+    pub calls: Vec<(String, String, oneshot::Sender<()>)>,
+    /// Checks that ran on a server since the last change was noted.
+    pub checked: HashMap<String, Vec<harnex_core::Check>>,
+    /// Changes somebody is taking a second look at, and who.
+    pub looks: HashMap<i64, String>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -78,7 +84,7 @@ impl Room {
                     store.save_talk(&id, &mut talk)?;
                 }
         }
-        let state = State { agents: store.agents(&id)?, tasks: store.tasks(&id)?, canvas: store.canvas(&id)?, logs: store.logs(&id)?, files: store.files(&id)?, project, moods: BTreeMap::new(), asks: HashMap::new(), runners: HashMap::new(), turns: HashMap::new(), helpers: vec![], words: BTreeMap::new(), plans: BTreeMap::new(), waiting: vec![] };
+        let state = State { agents: store.agents(&id)?, tasks: store.tasks(&id)?, canvas: store.canvas(&id)?, logs: store.logs(&id)?, files: store.files(&id)?, project, moods: BTreeMap::new(), asks: HashMap::new(), runners: HashMap::new(), turns: HashMap::new(), helpers: vec![], words: BTreeMap::new(), plans: BTreeMap::new(), waiting: vec![], calls: vec![], checked: HashMap::new(), looks: HashMap::new() };
         Ok(Arc::new(Self { id, work, engine: engine.clone(), state: Mutex::new(state), stirred: watch::Sender::new(0) }))
     }
 
@@ -343,6 +349,7 @@ impl Room {
         let runners: Vec<Runner> = {
             let mut state = self.state();
             state.asks.clear();
+            state.calls.clear();
             state.runners.drain().map(|(_, runner)| runner).collect()
         };
         for runner in runners {

@@ -3,7 +3,7 @@
 
 use crate::{Result, no, room::Room, runner::Wish};
 use harnex_agents::{Block, Incoming, Link};
-use harnex_core::{Agent, Change, Helper, HelperState, now, rules};
+use harnex_core::{Agent, Change, Helper, HelperState, Right, now, rules};
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
 
@@ -87,6 +87,15 @@ impl Room {
 
     /// Starts one for an agent whose program cannot. The answer comes when it is through.
     pub(crate) fn start_helper(self: &Arc<Self>, agent: &Agent, title: &str, work: &str) -> Result<oneshot::Receiver<String>> {
+        self.start(agent, title, work, false)
+    }
+
+    /// One that may read and nothing else, whatever the agent it works for may do.
+    pub(crate) fn start_reader(self: &Arc<Self>, agent: &Agent, title: &str, work: &str) -> Result<oneshot::Receiver<String>> {
+        self.start(agent, title, work, true)
+    }
+
+    fn start(self: &Arc<Self>, agent: &Agent, title: &str, work: &str, reads: bool) -> Result<oneshot::Receiver<String>> {
         if self.state().helpers.iter().filter(|helper| helper.agent == agent.id && helper.state == HelperState::Going).count() >= MOST {
             return no(format!("You have {MOST} helpers at work already. Wait for one of them."));
         }
@@ -99,7 +108,7 @@ impl Room {
         tokio::spawn(async move {
             let mut answer = answer;
             let done = tokio::select! {
-                done = room.help(&agent, &id, &work) => done,
+                done = room.help(&agent, &id, &work, reads) => done,
                 // Whoever wanted it was stopped.
                 () = answer.closed() => no("It was stopped"),
             };
@@ -113,7 +122,7 @@ impl Room {
         Ok(wait)
     }
 
-    async fn help(self: &Arc<Self>, agent: &Agent, id: &str, work: &str) -> Result<String> {
+    async fn help(self: &Arc<Self>, agent: &Agent, id: &str, work: &str, reads: bool) -> Result<String> {
         let copy = self.work.copy_of(&agent.id);
         let launch = self.engine.launch(&agent.app, &agent.options).await?;
         let _place = self.engine.take_place(|| ()).await;
@@ -138,6 +147,10 @@ impl Room {
                 Incoming::May { tool, answer } => {
                     let (room, agent) = (self.clone(), agent.id.clone());
                     let wish = Wish::of(&tool, &copy, &room);
+                    if reads {
+                        let _ = answer.send((wish.right == Right::Read && !wish.outside).then_some(false));
+                        return;
+                    }
                     tokio::spawn(async move { answer.send(room.decide(&agent, wish).await.then_some(false)) });
                 }
                 _ => {}

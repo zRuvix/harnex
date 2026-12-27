@@ -121,7 +121,7 @@ impl Room {
         // It has everything it needs in front of it.
         agent.may = harnex_core::Rights { read: true, write: false, run: false, web: false, give: false };
         let work = format!("Write the message for a git commit with the changes below. The first line says what changes, in at most 65 characters, without a full stop. If more has to be said, leave a line empty and add a few short lines on why. No quotes, no code fences, no list of files, and nothing about who wrote it. Use no tools. Answer with the message and nothing else.\n\n{text}");
-        let said = self.start_helper(&agent, "Writes a commit message", &work)?.await.map_err(|_| Error::No("It was stopped".into()))?;
+        let said = self.start_reader(&agent, "Writes a commit message", &work)?.await.map_err(|_| Error::No("It was stopped".into()))?;
         if let Some(why) = said.strip_prefix("It did not work: ") {
             return no(why);
         }

@@ -12,8 +12,11 @@ mod helpers;
 mod person;
 mod prompt;
 mod room;
+mod look;
 mod runner;
+mod servers;
 mod ship;
+mod ssh;
 mod term;
 mod tools;
 
@@ -22,7 +25,9 @@ pub use alerts::Tell;
 pub use harnex_agent::run as own_agent;
 pub use apps::{Checked, Seen, Shown};
 pub use person::{Decision, NewAgent, NewFile, NewProject, NewTask};
+pub use look::NewLook;
 pub use room::Room;
+pub use servers::Server;
 pub use ship::{Harbor, NewCommit, NewPull};
 pub use term::{NewTerm, Shell, Term, TermShown};
 pub use tools::{call as call_tool, list as tool_list};
@@ -79,6 +84,8 @@ pub struct Config {
     pub program: PathBuf,
     /// Shows the browser's own window too.
     pub browser_window: bool,
+    /// Another `ssh` than the one that is found.
+    pub ssh: Option<PathBuf>,
 }
 
 pub struct Engine {
@@ -96,6 +103,10 @@ pub struct Engine {
     /// A program that is started already, for the chat the person is about to begin.
     pub(crate) spare: tokio::sync::Mutex<Option<apps::Spare>>,
     terms: Mutex<Vec<Arc<Term>>>,
+    /// Ports of servers that are open here.
+    ways: Mutex<Vec<servers::Way>>,
+    /// One at a time sends the files of an agent to a server.
+    sends: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 /// A project as the start page shows it.
@@ -117,7 +128,7 @@ pub struct Overview {
 impl Engine {
     pub fn new(config: Config) -> Result<Arc<Self>> {
         let store = Store::open(&config.data)?;
-        Ok(Arc::new(Self { store, config, rooms: Mutex::default(), events: broadcast::channel(4096).0, seq: AtomicU64::new(1), keys: Mutex::default(), browser: tokio::sync::Mutex::default(), busy: tokio::sync::watch::Sender::new(0), opening: tokio::sync::Mutex::default(), spare: tokio::sync::Mutex::default(), terms: Mutex::default() }))
+        Ok(Arc::new(Self { store, config, rooms: Mutex::default(), events: broadcast::channel(4096).0, seq: AtomicU64::new(1), keys: Mutex::default(), browser: tokio::sync::Mutex::default(), busy: tokio::sync::watch::Sender::new(0), opening: tokio::sync::Mutex::default(), spare: tokio::sync::Mutex::default(), terms: Mutex::default(), ways: Mutex::default(), sends: Mutex::default() }))
     }
 
     pub fn events(&self) -> broadcast::Receiver<Arc<Event>> {
@@ -225,6 +236,7 @@ impl Engine {
 
     pub async fn end(&self) {
         self.close_terminals(|_| true).await;
+        self.close_ways(|_| true);
         let rooms: Vec<_> = self.rooms.lock().unwrap().drain().map(|(_, room)| room).collect();
         for room in rooms {
             room.end().await;

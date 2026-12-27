@@ -19,11 +19,15 @@ struct Desk {
 
 impl Desk {
     async fn open() -> Self {
+        Self::with(None).await
+    }
+
+    async fn with(ssh: Option<PathBuf>) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let shop = folder.path().join("shop");
         std::fs::create_dir(&shop).unwrap();
         std::fs::write(shop.join("a.txt"), "one\ntwo\nthree\n").unwrap();
-        let running = start(options(folder.path().join("data"))).await.unwrap();
+        let running = start(Options { ssh, ..options(folder.path().join("data")) }).await.unwrap();
         let mut desk = Self { running, folder, project: String::new() };
         let agent = |id: &str, name: &str, give: bool| json!({ "id": id, "name": name, "app": "demo", "may": { "read": true, "write": true, "run": false, "web": true, "give": give } });
         let made = desk.call("POST", "/api/projects", json!({
@@ -53,8 +57,8 @@ impl Desk {
     }
 
     async fn call(&self, method: &str, path: &str, body: Value) -> Value {
-        // Nobody reads what comes with a GET, and Windows then cuts the connection before the answer is there.
-        let body = if method == "GET" { String::new() } else { body.to_string() };
+        // Nobody reads what comes with these, and Windows then cuts the connection before the answer is there.
+        let body = if matches!(method, "GET" | "DELETE") { String::new() } else { body.to_string() };
         let (_, answer) = self.ask(method, path, body.as_bytes()).await;
         serde_json::from_slice(&answer).unwrap_or(Value::Null)
     }
@@ -84,7 +88,7 @@ impl Desk {
 }
 
 fn options(data: PathBuf) -> Options {
-    Options { data, port: 0, program: env!("CARGO_BIN_EXE_harnex").into(), browser_window: false }
+    Options { data, port: 0, program: env!("CARGO_BIN_EXE_harnex").into(), browser_window: false, ssh: None }
 }
 
 fn task<'a>(all: &'a Value, title: &str) -> &'a Value {
@@ -440,8 +444,9 @@ async fn what_was_kept_goes_into_a_commit() {
     assert_eq!(desk.ask("POST", &format!("/api/projects/{}/git/push", desk.project), b"").await.0, 422);
 
     // Whoever wants to be left alone is.
-    desk.call("PUT", "/api/settings", json!({ "tell": { "outside": false, "ask": false, "done": false, "change": false }, "folded": ["one"] })).await;
+    desk.call("PUT", "/api/settings", json!({ "tell": { "outside": false, "ask": false, "done": false, "change": false }, "folded": ["one"], "sizes": { "list": 300, "tree": "wide" } })).await;
     assert_eq!(desk.call("GET", "/api/hello", Value::Null).await["folded"], json!(["one"]), "what is put away stays away");
+    assert_eq!(desk.call("GET", "/api/hello", Value::Null).await["sizes"], json!({ "list": 300 }), "and what was pulled wider stays so");
     assert_eq!(desk.call("GET", "/api/hello", json!({})).await["tell"]["done"], false);
     let mut events = desk.running.engine.events();
     desk.here("POST", "/tell", json!({ "to": "ann", "text": "Hello" })).await;
@@ -601,5 +606,127 @@ async fn harnex_has_an_agent_of_its_own() {
     whole["url"] = "https://example.com/v1".into();
     assert_eq!(desk.call("PUT", "/api/endpoints/my-box", whole).await[0]["hasKey"], false);
     assert_eq!(desk.call("DELETE", "/api/endpoints/my-box", json!({})).await, json!([]));
+    desk.running.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_one_reads_it_and_the_best_of_a_race_stays() {
+    let desk = Desk::open().await;
+    for id in ["ann", "bo"] {
+        assert_eq!(desk.here("PATCH", &format!("/agents/{id}"), json!({ "race": "r1" })).await["race"], "r1");
+    }
+    desk.here("POST", "/tell", json!({ "to": "ann", "text": "Write a.txt: good" })).await;
+    desk.here("POST", "/tell", json!({ "to": "bo", "text": "Write a.txt: bug" })).await;
+    let changes = async |what: &str, so: &dyn Fn(&Value) -> bool| {
+        for _ in 0..1200 {
+            let all = desk.here("GET", "/changes", json!({})).await;
+            if so(&all) { return all; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("{what} did not happen: {:#}", desk.here("GET", "/changes", json!({})).await);
+    };
+    let of = |all: &Value, by: &str| all.as_array().unwrap().iter().find(|change| change["by"] == by).cloned().unwrap_or(Value::Null);
+    let all = changes("two changes", &|all| all.as_array().is_some_and(|all| all.len() == 2)).await;
+    for by in ["ann", "bo"] {
+        assert_eq!(desk.here("POST", &format!("/changes/{}/look", of(&all, by)["id"]), json!({ "app": "demo" })).await, json!({}));
+    }
+    let all = changes("both looks", &|all| ["ann", "bo"].iter().all(|by| of(all, by)["look"].is_object())).await;
+    assert_eq!((&of(&all, "ann")["look"]["fine"], &of(&all, "ann")["look"]["text"]), (&json!(true), &json!("I read all of it.")));
+    assert_eq!((&of(&all, "bo")["look"]["fine"], &of(&all, "bo")["looking"]), (&json!(false), &Value::Null));
+
+    desk.here("POST", &format!("/changes/{}", of(&all, "ann")["id"]), json!({ "do": "keep", "best": true })).await;
+    let all = changes("the other one goes", &|all| of(all, "bo")["state"] == "dropped").await;
+    assert_eq!(of(&all, "ann")["state"], "kept");
+    assert_eq!(std::fs::read_to_string(desk.folder.path().join("shop/a.txt")).unwrap(), "good\n");
+    let all = desk.until("the race is over", |all| all["agents"].as_array().unwrap().iter().all(|agent| agent["race"].is_null())).await;
+    assert_eq!(all["agents"].as_array().unwrap().len(), 3, "their chats stay");
+    let (status, _) = desk.ask("POST", &format!("/api/projects/{}/changes/999/look", desk.project), br#"{"app":"demo"}"#).await;
+    assert_eq!(status, 404);
+    desk.running.end().await;
+}
+
+/// Changes go there, what is made there comes back, and nothing is sent twice.
+async fn works_on_a_server(desk: &Desk, server: Value) {
+    let said = async |text: &str| {
+        let count = |all: &Value| all["talk"].as_array().unwrap().iter().filter(|talk| talk["from"] == "ann" && talk["kind"] == "say").count();
+        let before = count(&desk.here("GET", "", json!({})).await);
+        desk.here("POST", "/tell", json!({ "to": "ann", "text": text })).await;
+        let all = desk.until(text, |all| count(all) > before).await;
+        all["talk"].as_array().unwrap().iter().rev().find(|talk| talk["from"] == "ann" && talk["kind"] == "say").unwrap()["text"].as_str().unwrap().to_string()
+    };
+    assert!(said("server: true").await.contains("You have no server"));
+    let checked = desk.call("POST", "/api/servers/check", server.clone()).await;
+    assert_eq!(checked["ok"], true, "{checked}");
+    let id = desk.call("POST", "/api/servers", server).await[0]["id"].clone();
+    assert_eq!(desk.here("PATCH", "/agents/ann", json!({ "server": id, "may": { "read": true, "write": true, "run": true, "web": true, "give": true } })).await["server"], id);
+
+    let first = said("Write b.txt: tea\nserver: cat a.txt b.txt; echo made > new.txt; echo 'to err' >&2; exit 3").await;
+    assert!(first.starts_with("It ended with 3. 2 of your files went there first.") && first.contains("three\ntea\nto err"), "{first}");
+    // Only what is different goes there, and what was there before is still there.
+    let second = said("Write b.txt: coffee\nserver: cat b.txt new.txt").await;
+    assert!(second.starts_with("It worked. 1 of your files went there first.") && second.contains("coffee\nmade"), "{second}");
+    assert!(said("fetch: new.txt").await.contains("In your folder now:\nnew.txt"));
+    assert!(said("fetch: ../sent").await.contains("not a path in your folder"));
+    let third = said("server: npm test || rmdir \"$PWD/../run\"; rm new.txt; mv ../sent ../sent.old; ls").await;
+    assert!(third.starts_with("It worked. What") && !third.contains("new.txt"), "{third}");
+    // Somebody cleaned up there. Everything goes again, and nobody has to know.
+    let fourth = said("server: cat new.txt; ls ../run").await;
+    assert!(fourth.starts_with("It worked. 3 of your files went there first.") && fourth.contains("made"), "{fourth}");
+    let changes = desk.here("GET", "/changes", json!({})).await;
+    let paths: Vec<_> = changes[0]["files"].as_array().unwrap().iter().map(|file| file["path"].as_str().unwrap()).collect();
+    assert_eq!(paths, ["b.txt", "new.txt"]);
+    assert_eq!(changes[0]["checks"], json!([{ "name": "Tests on VPS", "ok": true }]));
+
+    // What cannot be taken back is asked about there too, and a long command ends when the person says so.
+    desk.here("POST", "/tell", json!({ "to": "ann", "text": "server: rm -rf ../../ann" })).await;
+    let (ask, text) = desk.question().await;
+    assert_eq!(text, "Can I run this on VPS? rm -rf ../../ann");
+    desk.here("POST", &format!("/asks/{ask}"), json!("no")).await;
+    desk.until("it hears no", |all| all["talk"].as_array().unwrap().iter().any(|talk| talk["text"].as_str().is_some_and(|text| text.contains("does not want that")))).await;
+    desk.here("POST", "/tell", json!({ "to": "ann", "text": "server: echo go > started; sleep 5; echo late > late.txt" })).await;
+    desk.until("it runs there", |all| all["logs"]["ann"].as_array().unwrap().iter().any(|line| line["text"].as_str().is_some_and(|text| text.contains("late.txt")))).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    desk.here("POST", "/agents/ann/stop", json!({})).await;
+    desk.until("it rests", |all| all["moods"]["ann"] == "idle").await;
+    tokio::time::sleep(Duration::from_millis(5000)).await;
+    let last = said("server: cat started; ls").await;
+    assert!(last.contains("go") && !last.contains("late.txt"), "{last}");
+
+    assert_eq!(desk.call("DELETE", &format!("/api/servers/{}", id.as_str().unwrap()), json!({})).await, json!([]));
+    assert!(said("server: true").await.contains("You have no server"));
+}
+
+/// The server is only a folder: the last word after `ssh` is what the server would run.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_works_on_a_server() {
+    let there = tempfile::tempdir().unwrap();
+    let ssh = there.path().join("ssh");
+    std::fs::write(&ssh, format!("#!/bin/sh\nfor line do :; done\nHOME='{0}'; export HOME; cd '{0}'\necho 'Welcome to the server'\nsh -c \"$line\"\n", there.path().display())).unwrap();
+    std::fs::set_permissions(&ssh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let desk = Desk::with(Some(ssh)).await;
+    works_on_a_server(&desk, json!({ "host": "vps", "name": "VPS" })).await;
+    desk.running.end().await;
+}
+
+/// The same with a real one: `HARNEX_TEST_SERVER='{"host":"…","name":"VPS","key":"…"}' cargo test -- --ignored`.
+#[ignore = "needs a server"]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_works_on_a_real_server() {
+    let desk = Desk::with(std::env::var_os("HARNEX_SSH").map(Into::into)).await;
+    let server: Value = serde_json::from_str(&std::env::var("HARNEX_TEST_SERVER").unwrap()).unwrap();
+    works_on_a_server(&desk, server.clone()).await;
+    // Something answers there for sure: the server itself. It is reached through a port of this computer.
+    let port = server["port"].as_u64().unwrap_or(22);
+    let id = desk.call("POST", "/api/servers", server).await[0]["id"].clone();
+    desk.here("PATCH", "/agents/ann", json!({ "server": id })).await;
+    desk.here("POST", "/tell", json!({ "to": "ann", "text": format!("port: {port}") })).await;
+    let all = desk.until("the port is open", |all| all["talk"].as_array().unwrap().iter().any(|talk| talk["text"].as_str().is_some_and(|text| text.contains("is at http://127.0.0.1:")))).await;
+    let text = all["talk"].as_array().unwrap().iter().rev().find_map(|talk| talk["text"].as_str().filter(|text| text.contains("is at http://"))).unwrap().to_string();
+    let here: u16 = text.split("127.0.0.1:").nth(1).unwrap().split_whitespace().next().unwrap().parse().unwrap();
+    let mut way = tokio::net::TcpStream::connect(("127.0.0.1", here)).await.unwrap();
+    let mut hello = [0; 4];
+    tokio::time::timeout(Duration::from_secs(10), tokio::io::AsyncReadExt::read_exact(&mut way, &mut hello)).await.unwrap().unwrap();
+    assert_eq!(&hello, b"SSH-");
     desk.running.end().await;
 }

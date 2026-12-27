@@ -530,14 +530,18 @@ impl Worker {
         let store = &self.room.engine.store;
         let title = task.and_then(|id| self.room.task(id).ok()).map_or(title, |task| task.title);
         let open = store.changes(&self.room.id).unwrap_or_default().into_iter().find(|change| change.by == self.agent && matches!(change.state, ChangeState::Open | ChangeState::Back));
-        let mut change = open.unwrap_or_else(|| ChangeSet { id: 0, by: self.agent.clone(), title: title.clone(), why: String::new(), at: 0, state: ChangeState::Open, checks: vec![], base: base.clone(), head: String::new(), wrote: vec![] });
+        let mut change = open.unwrap_or_else(|| ChangeSet { id: 0, by: self.agent.clone(), title: title.clone(), why: String::new(), at: 0, state: ChangeState::Open, checks: vec![], base: base.clone(), head: String::new(), look: None, wrote: vec![] });
         if change.head == head {
             return;
         }
         (change.at, change.base, change.head, change.state) = (now(), base, head, ChangeState::Open);
         change.why = short(&outcome.said, 280);
-        if !outcome.checks.is_empty() {
-            change.checks.clone_from(&outcome.checks);
+        // These lines are not the ones somebody looked at.
+        change.look = None;
+        let mut checks = outcome.checks.clone();
+        checks.extend(self.room.state().checked.remove(&self.agent).unwrap_or_default());
+        if !checks.is_empty() {
+            change.checks = checks;
         }
         match store.save_change(&self.room.id, &mut change) {
             Ok(()) => self.room.emit(Change::Changes),
@@ -776,7 +780,7 @@ impl Hears {
 }
 
 /// `npm test` and its like, as something the person sees beside a change.
-fn check_name(command: &str) -> Option<String> {
+pub(crate) fn check_name(command: &str) -> Option<String> {
     let line = command.trim().trim_start_matches("cd ").to_lowercase();
     let names = [("test", "Tests"), ("tsc", "Types"), ("typecheck", "Types"), ("clippy", "Lint"), ("lint", "Lint"), ("cargo check", "Builds"), ("build", "Builds")];
     let runs = ["npm", "pnpm", "yarn", "bun", "npx", "cargo", "go ", "pytest", "python", "make", "gradle", "mvn", "tsc", "dotnet", "deno", "swift"];

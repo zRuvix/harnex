@@ -10,7 +10,7 @@ use axum::{
     routing::{get, patch, post, put},
 };
 use harnex_core::{Canvas, Reply};
-use harnex_engine::{Decision, Error, NewAgent, NewCommit, NewFile, NewPull, NewProject, NewTask, Room};
+use harnex_engine::{Decision, Error, NewAgent, NewCommit, NewFile, NewLook, NewPull, NewProject, NewTask, Room};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -58,6 +58,7 @@ pub(crate) fn routes() -> Router<App> {
         .route("/asks/{ask}", post(answer))
         .route("/changes", get(changes))
         .route("/changes/{change}", get(kept_change).post(decide))
+        .route("/changes/{change}/look", post(second_look))
         .route("/tree", get(tree))
         .route("/tree/file", get(tree_file))
         .route("/git", get(harbor))
@@ -94,6 +95,10 @@ pub(crate) fn routes() -> Router<App> {
         .route("/endpoints", post(add_endpoint))
         .route("/endpoints/models", post(endpoint_models))
         .route("/endpoints/{id}", put(set_endpoint).delete(drop_endpoint))
+        .route("/servers", get(servers).post(add_server))
+        .route("/servers/check", post(check_server))
+        .route("/servers/{id}", put(set_server).delete(drop_server))
+        .route("/servers/{id}/terminal", post(server_terminal))
         .route("/projects", get(projects).post(make_project))
         .route("/projects/{project}", get(snapshot).delete(drop_project))
         .nest("/projects/{project}", project)
@@ -115,8 +120,10 @@ async fn hello(State(app): State<App>) -> Answer {
         "mainApp": app.engine.main_app(),
         "atOnce": app.engine.at_once(),
         "browserWindow": app.engine.store.setting::<bool>("browserWindow").map_err(Error::from)?.unwrap_or(false),
+        "sizes": app.engine.store.setting::<Value>("sizes").map_err(Error::from)?.unwrap_or_else(|| json!({})),
         "folded": app.engine.store.setting::<Vec<String>>("folded").map_err(Error::from)?.unwrap_or_default(),
         "tell": app.engine.tell_about(),
+        "servers": app.engine.servers(),
         "stopAtLimit": app.engine.store.setting::<bool>("stopAtLimit").map_err(Error::from)?.unwrap_or(true),
     }))
 }
@@ -151,6 +158,10 @@ async fn settings(State(app): State<App>, Json(new): Json<Value>) -> Answer {
     if let Some(folded) = new["folded"].as_array() {
         let folded: Vec<&str> = folded.iter().filter_map(|id| id.as_str()).collect();
         app.engine.store.save_setting("folded", &folded).map_err(Error::from)?;
+    }
+    if let Some(sizes) = new["sizes"].as_object() {
+        let sizes: serde_json::Map<String, Value> = sizes.iter().filter(|(name, size)| name.len() < 20 && size.as_f64().is_some_and(|size| (0.0..10_000.0).contains(&size))).take(20).map(|(name, size)| (name.clone(), size.clone())).collect();
+        app.engine.store.save_setting("sizes", &sizes).map_err(Error::from)?;
     }
     // The app sends all settings at once, so the browser only ends when this one is another.
     let shown = app.engine.store.setting::<bool>("browserWindow").map_err(Error::from)?.unwrap_or(false);
@@ -249,6 +260,32 @@ async fn drop_endpoint(State(app): State<App>, Path(id): Path<String>) -> Answer
 
 async fn endpoint_models(State(app): State<App>, Json(new): Json<Value>) -> Answer {
     give(app.engine.endpoint_models(&new).await?)
+}
+
+async fn servers(State(app): State<App>) -> Answer {
+    give(app.engine.servers())
+}
+async fn add_server(State(app): State<App>, Json(new): Json<Value>) -> Answer {
+    give(app.engine.save_server(None, &new)?)
+}
+async fn set_server(State(app): State<App>, Path(id): Path<String>, Json(new): Json<Value>) -> Answer {
+    give(app.engine.save_server(Some(&id), &new)?)
+}
+async fn drop_server(State(app): State<App>, Path(id): Path<String>) -> Answer {
+    give(app.engine.drop_server(&id)?)
+}
+async fn check_server(State(app): State<App>, Json(new): Json<Value>) -> Answer {
+    give(app.engine.check_server(&new).await?)
+}
+#[derive(Deserialize)]
+struct OnServer {
+    /// Puts a key there, instead of only opening it.
+    #[serde(default)]
+    key: bool,
+    project: Option<String>,
+}
+async fn server_terminal(State(app): State<App>, Path(id): Path<String>, Json(OnServer { key, project }): Json<OnServer>) -> Answer {
+    give(app.engine.server_terminal(&id, key, harnex_engine::NewTerm { project, ..Default::default() }).await?)
 }
 
 async fn provider(State(app): State<App>, Json(new): Json<Value>) -> Answer {
@@ -376,6 +413,11 @@ async fn tree_file(State(app): State<App>, Path(id): Path<String>, Query(Whose {
 }
 async fn decide(State(app): State<App>, Path((id, change)): Path<(String, i64)>, Json(decision): Json<Decision>) -> Answer {
     give(json!({ "written": room(&app, &id).await?.decide_change(change, decision).await? }))
+}
+
+async fn second_look(State(app): State<App>, Path((id, change)): Path<(String, i64)>, Json(new): Json<NewLook>) -> Answer {
+    room(&app, &id).await?.second_look(change, new).await?;
+    done()
 }
 
 async fn harbor(State(app): State<App>, Path(id): Path<String>) -> Answer {

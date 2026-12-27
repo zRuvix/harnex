@@ -4,6 +4,8 @@
 //! What it does depends on words in its task: `draw` makes a picture, `give it to <name>` hands
 //! the work on, `ask <name>` asks somebody, `run <command>` wants to run something, `write
 //! <file>: <text>` changes a file, `open <address>` looks at a page, `plan <a> then <b>` makes a plan,
+//! `server: <command>` runs something on its server and `fetch: <file>` brings something back,
+//! `port: <number>` makes a port of it reachable from here,
 //! `helpers` starts two helpers and `take from <name>` fetches what somebody else changed.
 
 use crate::local_http::post;
@@ -156,6 +158,9 @@ impl Demo {
         let first = |text: String| text.split([',', '.', '\n']).next().unwrap_or_default().trim().to_string();
         tokio::time::sleep(self.pace).await;
         self.did(session, "read", "Read the folder", json!({ "locations": [{ "path": session.cwd }] })).await;
+        if lower.contains("the first line is only fine") {
+            return if lower.contains("+bug") { "PROBLEMS\n- a.txt: There is a bug in it.".into() } else { "FINE\nI read all of it.".into() };
+        }
         if lower.contains("answered:") {
             return format!("Thanks. {}", if pictures > 0 { "I have the picture, and that finishes it." } else { "That finishes it." });
         }
@@ -189,6 +194,15 @@ impl Demo {
                 }
                 self.did(session, "edit", &format!("Write {name}"), json!({ "locations": [{ "path": path }] })).await;
             }
+        }
+        if let Some(command) = after("server: ").and_then(|rest| Some(rest.lines().next()?.to_string())) {
+            return self.tool(session, "server_run", json!({ "command": command })).await;
+        }
+        if let Some(path) = after("fetch: ").and_then(|rest| Some(rest.lines().next()?.to_string())) {
+            return self.tool(session, "server_get", json!({ "paths": [path] })).await;
+        }
+        if let Some(port) = after("port: ").and_then(|rest| rest.split_whitespace().next()?.parse::<u16>().ok()) {
+            return self.tool(session, "server_open", json!({ "port": port })).await;
         }
         if let Some(address) = after("open ").map(|rest| rest.split_whitespace().next().unwrap_or_default().trim_end_matches([',', '.']).to_string()) {
             let page = self.tool(session, "browser_open", json!({ "url": address })).await;
