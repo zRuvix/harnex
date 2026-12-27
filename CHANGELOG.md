@@ -1,19 +1,21 @@
 # What is new
 
-## 0.2.1
+## 0.2.2
 
 - **Discord:** turn it on under Settings, Discord, and your status shows what you do in Harnex and how many agents are at work. The name of the project is a switch of its own. Both are off until you turn them on.
 - **Look:** the accent color is a light orange.
+- **Opening again:** Harnex frees its data as soon as it closes, so opening it again right away works. Before, it could say that it is running already.
+- **Browser:** it gets more time to start on a slow computer.
 
 ### Download
 
 | System | File |
 | --- | --- |
-| Windows 10 and 11 | `Harnex_0.2.1_x64-setup.exe` |
-| macOS, Apple silicon | `Harnex_0.2.1_aarch64.dmg` |
-| Debian and Ubuntu | `Harnex_0.2.1_amd64.deb` |
-| Fedora | `Harnex-0.2.1-1.x86_64.rpm` |
-| Other Linux | `Harnex_0.2.1_amd64.AppImage` |
+| Windows 10 and 11 | `Harnex_0.2.2_x64-setup.exe` |
+| macOS, Apple silicon | `Harnex_0.2.2_aarch64.dmg` |
+| Debian and Ubuntu | `Harnex_0.2.2_amd64.deb` |
+| Fedora | `Harnex-0.2.2-1.x86_64.rpm` |
+| Other Linux | `Harnex_0.2.2_amd64.AppImage` |
 
 If you have 0.2.0, install this one over it. You also need Git. The files for macOS and Linux are built and tested by GitHub, but nobody has tried them by hand yet, so [say what you find](https://github.com/zRuvix/harnex/issues).
 
