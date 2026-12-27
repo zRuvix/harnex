@@ -36,7 +36,7 @@ fn main() -> anyhow::Result<()> {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .setup(|app| {
             alerts::prepare(&data_folder());
-            let options = Options { data: data_folder(), port: 0, program: std::env::current_exe()?, browser_window: false };
+            let options = Options { data: data_folder(), port: 0, program: std::env::current_exe()?, browser_window: false, ssh: std::env::var_os("HARNEX_SSH").map(Into::into) };
             let running = match tauri::async_runtime::block_on(start(options)) {
                 Ok(running) => running,
                 Err(why) => return Ok(sorry(app.handle(), &why.to_string())?),
