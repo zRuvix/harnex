@@ -90,6 +90,8 @@ impl Work {
 
     fn command(&self) -> Command {
         let mut command = Command::new("git");
+        #[cfg(windows)]
+        command.creation_flags(NO_WINDOW);
         for setting in ["core.autocrlf=false", "core.hooksPath=", "core.longpaths=true", "core.quotePath=false", "commit.gpgSign=false", "gc.auto=0", "user.name=Harnex", "user.email=harnex@localhost", "advice.detachedHead=false", "core.fsmonitor=false"] {
             command.args(["-c", setting]);
         }
@@ -594,13 +596,17 @@ fn lend(from: &Path, to: &Path) {
         #[cfg(unix)]
         let _ = std::os::unix::fs::symlink(from, to);
         #[cfg(windows)]
-        let _ = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(to).arg(from).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = std::os::windows::process::CommandExt::creation_flags(&mut std::process::Command::new("cmd"), NO_WINDOW).args(["/C", "mklink", "/J"]).arg(to).arg(from).stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
 }
 
+/// The desktop app has no console. Without this every program it starts opens one for a moment.
+#[cfg(windows)]
+const NO_WINDOW: u32 = 0x0800_0000;
+
 async fn run(command: &mut Command, input: Option<&[u8]>) -> Result<Vec<u8>> {
     #[cfg(windows)]
-    command.creation_flags(0x0800_0000); // no console window
+    command.creation_flags(NO_WINDOW);
     let mut child = command.env("GIT_TERMINAL_PROMPT", "0").stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).spawn().map_err(|why| if why.kind() == std::io::ErrorKind::NotFound { Error::NoGit } else { why.into() })?;
     if let (Some(input), Some(mut pipe)) = (input, child.stdin.take()) {
         pipe.write_all(input).await?;
