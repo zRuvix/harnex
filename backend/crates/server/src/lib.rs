@@ -54,7 +54,7 @@ pub struct Running {
     pub key: String,
     stop: watch::Sender<bool>,
     /// Two of them on the same data would get in each other's way.
-    _lock: std::fs::File,
+    lock: std::fs::File,
     task: JoinHandle<()>,
 }
 
@@ -69,6 +69,8 @@ impl Running {
         self.engine.end().await;
         let _ = self.stop.send(true);
         let _ = tokio::time::timeout(std::time::Duration::from_secs(3), self.task).await;
+        // A program that is being started right now can hold on to the file for a moment. This frees it anyway.
+        let _ = self.lock.unlock();
     }
 }
 
@@ -140,7 +142,7 @@ pub async fn start(options: Options) -> anyhow::Result<Running> {
             tracing::error!("The server stopped: {why}");
         }
     });
-    Ok(Running { engine, port, key, stop, _lock: lock, task })
+    Ok(Running { engine, port, key, stop, lock, task })
 }
 
 #[cfg(test)]
