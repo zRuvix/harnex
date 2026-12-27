@@ -79,6 +79,10 @@ pub enum Decision {
     Back { text: String },
     /// Throws it away.
     Drop,
+    /// Takes what was kept out of the folder again.
+    Undo,
+    /// Puts what was undone back in.
+    Again,
 }
 
 #[derive(Debug, Serialize)]
@@ -221,6 +225,8 @@ impl Room {
             runner.end().await;
         }
         self.engine.close_tab(id).await;
+        // Windows keeps a folder as long as somebody is in it.
+        self.engine.close_terminals(|term| term.agent.as_deref() == Some(id)).await;
         self.work.forget(id).await?;
         self.emit(Change::AgentGone(id.into()));
         Ok(())
@@ -370,21 +376,41 @@ impl Room {
     pub async fn changes(&self) -> Result<Vec<ShownChange>> {
         let mut shown = vec![];
         for change in self.engine.store.changes(&self.id)?.into_iter().rev().take(40) {
-            let files = if change.state == ChangeState::Kept { vec![] } else { self.work.parts(&change.base, &change.head).await.unwrap_or_default() };
+            let files = if matches!(change.state, ChangeState::Kept | ChangeState::Undone) { vec![] } else { self.work.parts(&change.base, &change.head).await.unwrap_or_default() };
             shown.push(ShownChange { change, files });
         }
         Ok(shown)
     }
 
+    /// The lines of a change that was decided already. The list of all changes goes without them.
+    pub async fn kept_change(&self, id: i64) -> Result<Vec<harnex_work::Changed>> {
+        let change = self.engine.store.changes(&self.id)?.into_iter().find(|change| change.id == id).ok_or(Error::Missing("That change"))?;
+        Ok(self.work.kept_parts(&change.wrote).await?)
+    }
+
+    pub async fn tree(&self) -> Result<harnex_work::Tree> {
+        Ok(self.work.tree().await?)
+    }
+
+    /// Where a file of the project lies, or the one in an agent's copy.
+    pub fn place_of(&self, agent: Option<&str>, path: &str) -> Result<std::path::PathBuf> {
+        self.work.find(agent, path).map_err(|_| Error::Missing("That file"))
+    }
+
     pub async fn decide_change(self: &Arc<Self>, id: i64, decision: Decision) -> Result<Vec<String>> {
         let mut change = self.engine.store.changes(&self.id)?.into_iter().find(|change| change.id == id).ok_or(Error::Missing("That change"))?;
-        if change.state == ChangeState::Kept {
-            return no("That was decided already");
+        match (&decision, change.state) {
+            (Decision::Undo, ChangeState::Kept) if change.wrote.is_empty() => return no("There is nothing to undo"),
+            (Decision::Undo, ChangeState::Kept) | (Decision::Again, ChangeState::Undone) => {}
+            (Decision::Undo | Decision::Again, _) | (_, ChangeState::Kept | ChangeState::Undone) => return no("That was decided already"),
+            _ => {}
         }
         let mut written = vec![];
         match decision {
             Decision::Keep { undo } => {
-                written = self.work.keep(&change.by, &change.base, &change.head, &undo).await?;
+                change.wrote = self.work.keep(&change.by, &change.base, &change.head, &undo).await?;
+                written = change.wrote.iter().map(|file| file.path.clone()).collect();
+                self.remember_kept(&change.title, &change.by, &written);
                 change.state = ChangeState::Kept;
             }
             Decision::Drop => {
@@ -393,6 +419,16 @@ impl Room {
                     return no("It is working in there right now. Pause it first.");
                 }
                 self.work.throw_away(&change.by).await?;
+                change.state = ChangeState::Kept;
+            }
+            Decision::Undo => {
+                written = self.work.put_back(&change.wrote, false).await?;
+                self.forget_kept(&change.title, &change.by);
+                change.state = ChangeState::Undone;
+            }
+            Decision::Again => {
+                written = self.work.put_back(&change.wrote, true).await?;
+                self.remember_kept(&change.title, &change.by, &written);
                 change.state = ChangeState::Kept;
             }
             Decision::Back { text } => {

@@ -4,18 +4,27 @@
 //! files, and one runner for each agent that hands it one piece of work after the other. What
 //! happens goes out as events. Everything the app shows is drawn from those.
 
+mod alerts;
 mod apps;
 mod browse;
+mod endpoints;
 mod helpers;
 mod person;
 mod prompt;
 mod room;
 mod runner;
+mod ship;
+mod term;
 mod tools;
 
+pub use alerts::Tell;
+/// HarneX Agent, as the program that Harnex starts again for it.
+pub use harnex_agent::run as own_agent;
 pub use apps::{Checked, Seen, Shown};
 pub use person::{Decision, NewAgent, NewFile, NewProject, NewTask};
 pub use room::Room;
+pub use ship::{Harbor, NewCommit, NewPull};
+pub use term::{NewTerm, Shell, Term, TermShown};
 pub use tools::{call as call_tool, list as tool_list};
 
 use harnex_agents::McpAccess;
@@ -84,6 +93,9 @@ pub struct Engine {
     /// How many agents are at work right now.
     pub(crate) busy: tokio::sync::watch::Sender<usize>,
     opening: tokio::sync::Mutex<()>,
+    /// A program that is started already, for the chat the person is about to begin.
+    pub(crate) spare: tokio::sync::Mutex<Option<apps::Spare>>,
+    terms: Mutex<Vec<Arc<Term>>>,
 }
 
 /// A project as the start page shows it.
@@ -105,7 +117,7 @@ pub struct Overview {
 impl Engine {
     pub fn new(config: Config) -> Result<Arc<Self>> {
         let store = Store::open(&config.data)?;
-        Ok(Arc::new(Self { store, config, rooms: Mutex::default(), events: broadcast::channel(4096).0, seq: AtomicU64::new(1), keys: Mutex::default(), browser: tokio::sync::Mutex::default(), busy: tokio::sync::watch::Sender::new(0), opening: tokio::sync::Mutex::default() }))
+        Ok(Arc::new(Self { store, config, rooms: Mutex::default(), events: broadcast::channel(4096).0, seq: AtomicU64::new(1), keys: Mutex::default(), browser: tokio::sync::Mutex::default(), busy: tokio::sync::watch::Sender::new(0), opening: tokio::sync::Mutex::default(), spare: tokio::sync::Mutex::default(), terms: Mutex::default() }))
     }
 
     pub fn events(&self) -> broadcast::Receiver<Arc<Event>> {
@@ -180,6 +192,7 @@ impl Engine {
 
     /// Takes a project off the list. What agents changed and nobody kept goes with it. The folder stays.
     pub async fn drop_project(self: &Arc<Self>, id: &str) -> Result<()> {
+        self.close_terminals(|term| term.project == id).await;
         let room = self.rooms.lock().unwrap().remove(id);
         if let Some(room) = room {
             room.end().await;
@@ -211,10 +224,12 @@ impl Engine {
     }
 
     pub async fn end(&self) {
+        self.close_terminals(|_| true).await;
         let rooms: Vec<_> = self.rooms.lock().unwrap().drain().map(|(_, room)| room).collect();
         for room in rooms {
             room.end().await;
         }
+        self.drop_spare().await;
         if let Some(browser) = self.browser.lock().await.take() {
             browser.end().await;
         }

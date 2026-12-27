@@ -1,7 +1,7 @@
 //! Harnex as a whole: the real program, real processes for the agents, and the demo agent's script.
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use harnex_server::{Options, Running, start};
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
@@ -53,7 +53,9 @@ impl Desk {
     }
 
     async fn call(&self, method: &str, path: &str, body: Value) -> Value {
-        let (_, answer) = self.ask(method, path, body.to_string().as_bytes()).await;
+        // Nobody reads what comes with a GET, and Windows then cuts the connection before the answer is there.
+        let body = if method == "GET" { String::new() } else { body.to_string() };
+        let (_, answer) = self.ask(method, path, body.as_bytes()).await;
         serde_json::from_slice(&answer).unwrap_or(Value::Null)
     }
 
@@ -61,9 +63,9 @@ impl Desk {
         self.call(method, &format!("/api/projects/{}{path}", self.project), body).await
     }
 
-    /// Asks again and again until something is so.
+    /// Asks again and again until something is so. A busy computer needs many seconds to start an agent.
     async fn until(&self, what: &str, so: impl Fn(&Value) -> bool) -> Value {
-        for _ in 0..300 {
+        for _ in 0..1200 {
             let all = self.here("GET", "", json!({})).await;
             if so(&all) {
                 return all;
@@ -94,7 +96,7 @@ async fn a_picture_goes_from_one_agent_to_another() {
     let desk = Desk::open().await;
     let made = desk.here("POST", "/tasks", json!({ "title": "Draw a teapot and give it to Bo", "owner": "ann" })).await;
     assert_eq!(made["owner"], "ann");
-    let all = desk.until("both are through", |all| task(all, "Draw")["done"] == 1.0).await;
+    let all = desk.until("both are through", |all| task(all, "Draw")["done"] == 1.0 && all["talk"].as_array().unwrap().iter().any(|talk| talk["kind"] == "say" && talk["from"] == "ann")).await;
 
     let file = &all["files"][0];
     assert_eq!((file["by"].as_str(), file["mime"].as_str(), file["w"].as_i64()), (Some("ann"), Some("image/png"), Some(384)));
@@ -138,9 +140,31 @@ async fn the_person_decides_and_reviews() {
     let changes = desk.here("GET", "/changes", json!({})).await;
     let change = &changes[0];
     assert_eq!((change["state"].as_str(), change["by"].as_str(), change["files"][0]["path"].as_str()), (Some("open"), Some("ann"), Some("a.txt")));
+    // Both can be looked at: what lies in the project, and what waits in the copy.
+    let file = format!("/api/projects/{}/tree/file?path=a.txt", desk.project);
+    assert_eq!(desk.ask("GET", &file, b"").await, (200, b"one\ntwo\nthree\n".to_vec()));
+    assert_eq!(desk.ask("GET", &format!("{file}&by=ann"), b"").await, (200, b"1\n".to_vec()));
+    assert_eq!(desk.ask("GET", &file.replace("a.txt", "../a.txt"), b"").await.0, 404);
+    assert!(desk.here("GET", "/tree", json!({})).await["files"].as_array().unwrap().iter().any(|file| file["path"] == "a.txt"));
     let kept = desk.here("POST", &format!("/changes/{}", change["id"]), json!({ "do": "keep" })).await;
+    assert_eq!(desk.here("GET", &format!("/changes/{}", change["id"]), json!({})).await[0]["parts"][0]["lines"].as_array().unwrap().last().unwrap(), "+1", "it can be read later");
     assert_eq!(kept["written"], json!(["a.txt"]));
     assert_eq!(std::fs::read_to_string(&real).unwrap(), "1\n");
+
+    // What was kept can go again, and come back.
+    let path = format!("/changes/{}", change["id"]);
+    for (what, text, state) in [("undo", "one\ntwo\nthree\n", "undone"), ("again", "1\n", "kept"), ("undo", "one\ntwo\nthree\n", "undone")] {
+        assert_eq!(desk.here("POST", &path, json!({ "do": what })).await["written"], json!(["a.txt"]));
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), text);
+        assert_eq!(desk.here("GET", "/changes", json!({})).await[0]["state"], state);
+    }
+    assert_eq!(desk.ask("POST", &format!("/api/projects/{}{path}", desk.project), br#"{"do":"undo"}"#).await.0, 422);
+    // The next work is a change of its own.
+    desk.here("POST", "/tasks", json!({ "title": "write b.txt: 2", "owner": "ann" })).await;
+    desk.until("written again", |all| task(all, "write b")["done"] == 1.0).await;
+    let changes = desk.here("GET", "/changes", json!({})).await;
+    let paths: Vec<_> = changes.as_array().unwrap().iter().flat_map(|change| change["files"].as_array().unwrap()).map(|file| &file["path"]).collect();
+    assert_eq!((changes.as_array().unwrap().len(), paths), (2, vec![&json!("b.txt")]), "{changes}");
     desk.running.end().await;
 }
 
@@ -294,15 +318,41 @@ async fn a_turn_can_be_stopped_for_good() {
 fn stand_in(folder: &std::path::Path) -> PathBuf {
     let log = folder.join("updated").display().to_string();
     let (name, script) = if cfg!(windows) {
-        ("claude-stand-in.cmd", format!("@echo off\r\nif \"%1\"==\"--version\" echo 0.0.1 (Claude Code)\r\nif \"%1\"==\"update\" echo yes>\"{log}\"\r\nif not \"%1\"==\"auth\" exit /b 0\r\nif exist \"%CLAUDE_CONFIG_DIR%\\in\" (echo {{\"loggedIn\":true,\"email\":\"biz@example.com\",\"subscriptionType\":\"team\"}}) else (echo {{\"loggedIn\":false}}\r\nexit /b 1)\r\n"))
+        ("claude-stand-in.cmd", format!("@echo off\r\nif \"%1\"==\"--version\" echo 0.0.1 (Claude Code)\r\nif \"%1\"==\"-p\" echo {{\"is_error\":false,\"result\":\"Current session: 6%% used\"}}\r\nif \"%1\"==\"update\" echo yes>\"{log}\"\r\nif not \"%1\"==\"auth\" exit /b 0\r\nif exist \"%CLAUDE_CONFIG_DIR%\\in\" (echo {{\"loggedIn\":true,\"email\":\"biz@example.com\",\"subscriptionType\":\"team\"}}) else (echo {{\"loggedIn\":false}}\r\nexit /b 1)\r\n"))
     } else {
-        ("claude-stand-in", format!("#!/bin/sh\ncase $1 in --version) echo '0.0.1 (Claude Code)';; update) echo yes > '{log}';; auth) if [ -e \"$CLAUDE_CONFIG_DIR/in\" ]; then echo '{{\"loggedIn\":true,\"email\":\"biz@example.com\",\"subscriptionType\":\"team\"}}'; else echo '{{\"loggedIn\":false}}'; exit 1; fi;; esac\n"))
+        ("claude-stand-in", format!("#!/bin/sh\ncase $1 in --version) echo '0.0.1 (Claude Code)';; -p) echo '{{\"is_error\":false,\"result\":\"Current session: 6% used\"}}';; update) echo yes > '{log}';; auth) if [ -e \"$CLAUDE_CONFIG_DIR/in\" ]; then echo '{{\"loggedIn\":true,\"email\":\"biz@example.com\",\"subscriptionType\":\"team\"}}'; else echo '{{\"loggedIn\":false}}'; exit 1; fi;; esac\n"))
     };
     let path = folder.join(name);
     std::fs::write(&path, script).unwrap();
     #[cfg(unix)]
     std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     path
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_can_be_turned_off_and_on() {
+    let desk = Desk::open().await;
+    let program = stand_in(desk.folder.path());
+    let off = desk.call("PUT", "/api/harnesses/claude", json!({ "program": program, "off": true })).await;
+    assert_eq!(off["setup"]["off"], true, "{off}");
+    let hello = desk.call("GET", "/api/hello", Value::Null).await;
+    let is_off = |id: &str| hello["apps"].as_array().unwrap().iter().find(|app| app["id"] == id).unwrap()["off"].clone();
+    assert_eq!((is_off("claude"), is_off("codex")), (json!(true), json!(false)));
+
+    // Nothing starts it: not a look at whether it works, and not a message.
+    let (status, why) = desk.ask("POST", "/api/harnesses/claude/check", b"{}").await;
+    assert!(status == 422 && String::from_utf8_lossy(&why).contains("turned off"));
+    desk.here("POST", "/agents", json!({ "id": "dee", "name": "Dee", "app": "claude" })).await;
+    desk.here("POST", "/tell", json!({ "to": "dee", "text": "Hello" })).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let all = desk.here("GET", "", json!({})).await;
+    assert!(!all["logs"]["dee"].to_string().contains("Starting"), "{}", all["logs"]);
+
+    // What was said meanwhile is not lost.
+    let on = desk.call("PUT", "/api/harnesses/claude", json!({ "off": false })).await;
+    assert!(on["setup"]["off"] == false && on["setup"]["program"].is_string(), "{on}");
+    desk.until("it starts", |all| all["logs"]["dee"].to_string().contains("Starting")).await;
+    desk.running.end().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -326,6 +376,9 @@ async fn one_program_can_have_several_accounts() {
     let first = desk.call("POST", "/api/harnesses/claude/look", json!({})).await;
     assert_eq!(first["told"]["account"]["signedIn"], false);
 
+    let told = desk.call("POST", &format!("/api/harnesses/{id}/limits"), json!({})).await;
+    assert_eq!(told["plan"]["limits"], json!([{ "name": "5 hours", "used": 6.0, "resets": null, "when": "" }]), "{told}");
+
     // It can be chosen like any other agent, under a name of its own.
     let hello = desk.call("GET", "/api/hello", json!({})).await;
     assert!(hello["apps"].as_array().unwrap().iter().any(|app| app["id"] == id.as_str() && app["name"] == "Claude Code Business"), "{}", hello["apps"]);
@@ -345,5 +398,208 @@ async fn one_program_can_have_several_accounts() {
     // Only the one that was asked for is updated.
     assert_eq!(desk.ask("POST", "/api/harnesses/claude/update", b"{}").await.0, 200);
     assert!(desk.folder.path().join("updated").exists());
+    desk.running.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_kept_goes_into_a_commit() {
+    let desk = Desk::open().await;
+    let shop = desk.folder.path().join("shop");
+    let git = |args: &[&str]| String::from_utf8(std::process::Command::new("git").args(args).current_dir(&shop).output().unwrap().stdout).unwrap().trim().to_string();
+    assert_eq!(desk.here("GET", "/git", json!({})).await["git"], false);
+    for args in [&["init", "-q", "-b", "main"][..], &["config", "user.name", "Me"], &["config", "user.email", "me@localhost"], &["config", "core.autocrlf", "false"], &["add", "a.txt"], &["commit", "-qm", "First"]] {
+        git(args);
+    }
+    let mut events = desk.running.engine.events();
+    desk.here("POST", "/tell", json!({ "to": "ann", "text": "write notes.md: hello" })).await;
+
+    // The person is called back once, with the answer and not with every little thing.
+    let alert = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let harnex_core::Change::Alert(alert) = &events.recv().await.unwrap().change {
+                return alert.clone();
+            }
+        }
+    }).await.unwrap();
+    assert_eq!((alert.agent.as_str(), alert.title.as_str()), ("ann", "Ann is done"));
+
+    let mut change = Value::Null;
+    for _ in 0..100 {
+        change = desk.here("GET", "/changes", json!({})).await[0].clone();
+        if change["id"].is_i64() { break }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    desk.here("POST", &format!("/changes/{}", change["id"]), json!({ "do": "keep", "undo": [] })).await;
+    let now = desk.here("GET", "/git", json!({})).await;
+    assert_eq!((&now["branch"], &now["files"][0]["path"], &now["kept"][0]["by"]), (&json!("main"), &json!("notes.md"), &json!("ann")), "{now}");
+    assert_eq!(desk.here("GET", "/git/file?path=notes.md", json!({})).await[0]["parts"][0]["lines"][0], "+hello");
+    let made = desk.here("POST", "/git/commit", json!({ "message": "Add notes", "files": ["notes.md"] })).await;
+    assert_eq!(made["commit"], git(&["log", "-1", "--format=%h"]).as_str(), "{made}");
+    let now = desk.here("GET", "/git", json!({})).await;
+    assert_eq!((&now["files"], &now["kept"]), (&json!([]), &json!([])));
+    assert_eq!(desk.ask("POST", &format!("/api/projects/{}/git/push", desk.project), b"").await.0, 422);
+
+    // Whoever wants to be left alone is.
+    desk.call("PUT", "/api/settings", json!({ "tell": { "outside": false, "ask": false, "done": false, "change": false }, "folded": ["one"] })).await;
+    assert_eq!(desk.call("GET", "/api/hello", Value::Null).await["folded"], json!(["one"]), "what is put away stays away");
+    assert_eq!(desk.call("GET", "/api/hello", json!({})).await["tell"]["done"], false);
+    let mut events = desk.running.engine.events();
+    desk.here("POST", "/tell", json!({ "to": "ann", "text": "Hello" })).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    while let Ok(event) = events.try_recv() {
+        assert!(!matches!(event.change, harnex_core::Change::Alert(_)));
+    }
+    desk.running.end().await;
+}
+
+type Line = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// Reads what a terminal says until something is in it. Answers where the cursor is, like a real one.
+async fn until(line: &mut Line, wanted: &str) -> String {
+    use tokio_tungstenite::tungstenite::Message;
+    let mut said = String::new();
+    let there = tokio::time::timeout(Duration::from_secs(25), async {
+        while !said.contains(wanted) {
+            match line.next().await {
+                Some(Ok(Message::Binary(bytes))) => {
+                    let bytes = String::from_utf8_lossy(&bytes).into_owned();
+                    // What was asked before has its answer. A second one would eat the next key.
+                    if bytes.contains("\x1b[6n") && !said.ends_with("<again>") {
+                        line.send(Message::binary(b"\x1b[1;1R".to_vec())).await.unwrap();
+                    }
+                    said.push_str(&bytes);
+                }
+                Some(Ok(Message::Text(text))) => said.push_str(&format!("<{text}>")),
+                _ => break,
+            }
+        }
+    }).await;
+    assert!(there.is_ok() && said.contains(wanted), "{wanted} is not in {said:?}");
+    said
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_goes_on_while_nobody_looks() {
+    use tokio_tungstenite::tungstenite::Message;
+    let desk = Desk::open().await;
+    let look = async |id: &str, key: &str| {
+        let mut request = format!("ws://127.0.0.1:{}/api/terminals/{id}/live", desk.running.port).into_client_request().unwrap();
+        request.headers_mut().insert("authorization", format!("Bearer {key}").parse().unwrap());
+        tokio_tungstenite::connect_async(request).await.map(|(line, _)| line)
+    };
+    let term = desk.call("POST", "/api/terminals", json!({ "project": desk.project, "cols": 90, "rows": 20 })).await;
+    let id = term["id"].as_str().unwrap().to_string();
+    assert!(term["folder"].as_str().unwrap().ends_with("shop"), "{term}");
+    assert!(look(&id, "wrong").await.is_err());
+
+    let mut line = look(&id, &desk.running.key).await.unwrap();
+    until(&mut line, "<first>").await;
+    line.send(Message::text(r#"{"cols":100,"rows":30}"#)).await.unwrap();
+    line.send(Message::binary(b"echo har\"\"nex_ok\r".to_vec())).await.unwrap();
+    until(&mut line, "harnex_ok").await;
+    drop(line);
+
+    // Whoever comes back sees what was there, and can go on.
+    let mut line = look(&id, &desk.running.key).await.unwrap();
+    let said = until(&mut line, "harnex_ok").await;
+    assert!(said.starts_with("<again>"), "{said:?}");
+    line.send(Message::binary(b"exit\r".to_vec())).await.unwrap();
+    until(&mut line, "<over>").await;
+    for _ in 0..40 {
+        if desk.call("GET", "/api/terminals", json!({})).await["all"] == json!([]) { break }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(desk.call("GET", "/api/terminals", json!({})).await["all"], json!([]));
+
+    // One in an agent's copy goes with the agent, and does not keep the folder.
+    let term = desk.call("POST", "/api/terminals", json!({ "project": desk.project, "agent": "bo" })).await;
+    let copy = std::path::PathBuf::from(term["folder"].as_str().unwrap());
+    assert_eq!((term["name"].as_str(), copy.join("a.txt").exists()), (Some("Bo's copy"), true));
+    let mut line = look(term["id"].as_str().unwrap(), &desk.running.key).await.unwrap();
+    line.send(Message::binary(b"echo re\"\"ady\r".to_vec())).await.unwrap();
+    until(&mut line, "ready").await;
+    desk.here("DELETE", "/agents/bo", json!({})).await;
+    assert!(!copy.exists());
+    assert_eq!(desk.call("GET", "/api/terminals", json!({})).await["all"], json!([]));
+
+    // What was left open ends with Harnex.
+    desk.call("POST", "/api/terminals", json!({ "project": desk.project })).await;
+    desk.running.end().await;
+}
+
+/// A model behind an address, which does what this script says.
+async fn endpoint(script: Vec<Value>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<Value>>>) {
+    use axum::{Json, Router, extract::State, http::HeaderMap, routing::{get, post}};
+    type Heard = std::sync::Arc<std::sync::Mutex<Vec<Value>>>;
+    let heard = Heard::default();
+    let script = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(script)));
+    let talk = move |State(heard): State<Heard>, headers: HeaderMap, Json(body): Json<Value>| {
+        let script = script.clone();
+        async move {
+            assert_eq!(headers["authorization"], "Bearer the-key");
+            heard.lock().unwrap().push(body);
+            let delta = script.lock().unwrap().pop_front().unwrap_or_else(|| json!({ "content": "Nothing more." }));
+            ([("content-type", "text/event-stream")], format!("data: {}\n\ndata: {}\n\ndata: [DONE]\n\n", json!({ "choices": [{ "index": 0, "delta": delta }] }), json!({ "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop" }], "usage": { "prompt_tokens": 50, "completion_tokens": 5 } })))
+        }
+    };
+    let app = Router::new().route("/v1/chat/completions", post(talk)).route("/v1/models", get(|| async { Json(json!({ "data": [{ "id": "small" }, { "id": "large", "context_length": 9000 }] })) })).with_state(heard.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, heard)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn harnex_has_an_agent_of_its_own() {
+    let desk = Desk::open().await;
+    let shown = |all: &Value| all.as_array().unwrap().iter().find(|app| app["id"] == "hx").cloned().unwrap();
+    let use_ = |calls: Value| json!({ "tool_calls": calls.as_array().unwrap().iter().enumerate().map(|(i, call)| json!({ "index": i, "id": format!("c{i}"), "function": { "name": call[0], "arguments": call[1].to_string() } })).collect::<Vec<_>>() });
+    let (url, heard) = endpoint(vec![
+        use_(json!([["read", { "path": "a.txt" }], ["mcp__harnex__team", {}]])),
+        use_(json!([["edit", { "path": "a.txt", "old": "two", "new": "2" }], ["shell", { "command": "echo it-ran" }]])),
+        json!({ "content": "Two is a number now." }),
+    ]).await;
+    // Without a model it is there, and says what it needs.
+    assert_eq!(shown(&desk.call("GET", "/api/hello", json!({})).await["apps"])["here"], false);
+    let new = json!({ "name": "My Box", "format": "chat", "url": url, "key": "the-key" });
+    let found = desk.call("POST", "/api/endpoints/models", new.clone()).await;
+    assert_eq!((found[0]["id"].as_str(), found[0]["context"].as_u64()), (Some("large"), Some(9000)), "{found}");
+    let mut whole = new.clone();
+    whole["models"] = json!([{ "id": "small", "context": 32000 }, { "id": "large" }]);
+    let (status, _) = desk.ask("POST", "/api/endpoints", json!({ "name": "x", "format": "chat", "url": "http://10.evil.com", "models": [{ "id": "m" }] }).to_string().as_bytes()).await;
+    assert!(status >= 400);
+    let saved = desk.call("POST", "/api/endpoints", whole.clone()).await;
+    assert_eq!((saved[0]["id"].as_str(), saved[0]["hasKey"].as_bool()), (Some("my-box"), Some(true)), "{saved}");
+    assert_eq!(shown(&desk.call("GET", "/api/hello", json!({})).await["apps"])["here"], true);
+    // A change without the key keeps it. Nobody ever gets to see it.
+    whole["key"] = Value::Null;
+    whole["models"] = json!([{ "id": "small" }]);
+    assert_eq!(desk.call("PUT", "/api/endpoints/my-box", whole.clone()).await[0]["hasKey"], true);
+    let all = desk.call("GET", "/api/harnesses", json!({})).await;
+    assert!(!all.to_string().contains("the-key") && all["endpoints"][0]["models"].as_array().unwrap().len() == 1);
+    let checked = desk.call("POST", "/api/harnesses/hx/check", json!({})).await;
+    assert_eq!((checked["state"].as_str(), checked["options"][0]["choices"][0]["value"].as_str()), (Some("ready"), Some("my-box/small")), "{checked}");
+
+    let agent = json!({ "id": "hex", "name": "Hex", "app": "hx", "may": { "read": true, "write": true, "run": false, "web": false, "give": false } });
+    let made = desk.here("POST", "/agents", agent).await;
+    assert_eq!(made["app"], "hx", "{made}");
+    desk.here("POST", "/tasks", json!({ "title": "Make two a number", "owner": "hex" })).await;
+    let (ask, text) = desk.question().await;
+    assert!(text.contains("echo it-ran"), "{text}");
+    desk.here("POST", &format!("/asks/{ask}"), json!("yes")).await;
+    desk.until("it is through", |all| task(all, "Make two")["done"] == 1.0 && all["talk"].to_string().contains("Two is a number now.")).await;
+    let changes = desk.here("GET", "/changes", json!({})).await;
+    assert_eq!((changes[0]["by"].as_str(), changes[0]["files"][0]["path"].as_str()), (Some("hex"), Some("a.txt")));
+    assert_eq!(std::fs::read_to_string(desk.folder.path().join("shop/a.txt")).unwrap(), "one\ntwo\nthree\n");
+    {
+        let heard = heard.lock().unwrap();
+        let last = heard[2]["messages"].to_string();
+        assert!(last.contains("it-ran") && last.contains("2\\ttwo") && last.contains("Nobody else is connected"), "{last}");
+        assert!(heard[0]["messages"][0]["content"].as_str().unwrap().contains("You run inside Harnex"));
+    }
+    // To another address it only goes with a key of its own.
+    whole["url"] = "https://example.com/v1".into();
+    assert_eq!(desk.call("PUT", "/api/endpoints/my-box", whole).await[0]["hasKey"], false);
+    assert_eq!(desk.call("DELETE", "/api/endpoints/my-box", json!({})).await, json!([]));
     desk.running.end().await;
 }

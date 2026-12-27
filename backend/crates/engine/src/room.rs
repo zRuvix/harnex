@@ -179,7 +179,7 @@ impl Room {
     /// Whether this one may go on right now.
     pub(crate) fn may_work(&self, id: &str) -> bool {
         let state = self.state();
-        !state.project.paused && state.agent(id).is_some_and(|agent| !agent.held)
+        !state.project.paused && state.agent(id).is_some_and(|agent| !agent.held && !self.engine.is_off(&agent.app))
     }
 
     pub(crate) fn stir(&self) {
@@ -194,6 +194,13 @@ impl Room {
         }
         let runner = state.runners.entry(agent.into()).or_insert_with(|| Runner::start(self.clone(), agent.into()));
         runner.give(job);
+    }
+
+    /// Starts an agent's program because the person is about to write to it.
+    pub fn warm(self: &Arc<Self>, agent: &str) {
+        if self.may_work(agent) {
+            self.state().runners.entry(agent.into()).or_insert_with(|| Runner::start(self.clone(), agent.into())).warm();
+        }
     }
 
     pub(crate) fn plan(&self, agent: &str, steps: Vec<Step>) {

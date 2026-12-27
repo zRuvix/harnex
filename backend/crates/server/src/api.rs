@@ -1,19 +1,19 @@
 //! One address for each thing the app can do. What it is for is written in docs/API.md.
 
-use crate::App;
+use crate::{App, places, show};
 use axum::{
     Json, Router,
     body::Bytes,
     extract::{Path, Query, State},
-    http::{HeaderName, StatusCode, header},
+    http::{HeaderMap, HeaderName, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, patch, post, put},
 };
 use harnex_core::{Canvas, Reply};
-use harnex_engine::{Decision, Error, NewAgent, NewFile, NewProject, NewTask, Room};
+use harnex_engine::{Decision, Error, NewAgent, NewCommit, NewFile, NewPull, NewProject, NewTask, Room};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
 /// An error as the app gets it: a number for the program and a sentence for the person.
 pub(crate) struct Failed(StatusCode, String);
@@ -48,6 +48,7 @@ pub(crate) fn routes() -> Router<App> {
         .route("/agents", post(add_agent))
         .route("/agents/{agent}", patch(edit_agent).delete(drop_agent))
         .route("/agents/{agent}/stop", post(stop_agent))
+        .route("/agents/{agent}/warm", post(warm_agent))
         .route("/agents/{agent}/bring", post(bring))
         .route("/tasks", post(add_task))
         .route("/tasks/{task}", patch(edit_task).delete(drop_task))
@@ -56,7 +57,16 @@ pub(crate) fn routes() -> Router<App> {
         .route("/tell", post(tell))
         .route("/asks/{ask}", post(answer))
         .route("/changes", get(changes))
-        .route("/changes/{change}", post(decide))
+        .route("/changes/{change}", get(kept_change).post(decide))
+        .route("/tree", get(tree))
+        .route("/tree/file", get(tree_file))
+        .route("/git", get(harbor))
+        .route("/git/file", get(loose_file))
+        .route("/git/commit", post(commit))
+        .route("/git/words", post(words))
+        .route("/git/push", post(push))
+        .route("/git/pull", get(pull_request).post(open_pull_request))
+        .route("/git/pull/fix", post(fix))
         .route("/files", post(add_file))
         .route("/files/{file}", get(file).delete(drop_file))
         .route("/files/{file}/give", post(give_file))
@@ -67,15 +77,23 @@ pub(crate) fn routes() -> Router<App> {
     Router::new()
         .route("/hello", get(hello))
         .route("/folders", get(folders))
+        .route("/folders/near", get(near))
         .route("/settings", put(settings))
         .route("/harnesses", get(harnesses))
         .route("/harnesses/{app}", put(set_harness).delete(drop_account))
         .route("/harnesses/{app}/account", post(add_account).put(name_account))
         .route("/harnesses/{app}/look", post(look))
         .route("/harnesses/{app}/update", post(update))
+        .route("/harnesses/{app}/limits", post(limits))
+        .route("/harnesses/{app}/warm", post(warm))
         .route("/harnesses/{app}/check", post(check_harness))
         .route("/harnesses/{app}/terminal", post(terminal))
+        .route("/terminals", get(terminals).post(new_terminal))
+        .route("/terminals/{term}", axum::routing::delete(close_terminal))
         .route("/provider", put(provider))
+        .route("/endpoints", post(add_endpoint))
+        .route("/endpoints/models", post(endpoint_models))
+        .route("/endpoints/{id}", put(set_endpoint).delete(drop_endpoint))
         .route("/projects", get(projects).post(make_project))
         .route("/projects/{project}", get(snapshot).delete(drop_project))
         .nest("/projects/{project}", project)
@@ -97,6 +115,8 @@ async fn hello(State(app): State<App>) -> Answer {
         "mainApp": app.engine.main_app(),
         "atOnce": app.engine.at_once(),
         "browserWindow": app.engine.store.setting::<bool>("browserWindow").map_err(Error::from)?.unwrap_or(false),
+        "folded": app.engine.store.setting::<Vec<String>>("folded").map_err(Error::from)?.unwrap_or_default(),
+        "tell": app.engine.tell_about(),
         "stopAtLimit": app.engine.store.setting::<bool>("stopAtLimit").map_err(Error::from)?.unwrap_or(true),
     }))
 }
@@ -105,27 +125,18 @@ async fn hello(State(app): State<App>) -> Answer {
 struct Folder {
     path: Option<String>,
 }
-/// What tells that a folder is somebody's project.
-const SIGNS: [&str; 7] = [".git", "package.json", "Cargo.toml", "pyproject.toml", "go.mod", "pom.xml", "build.gradle"];
-
-/// Folders for choosing a project. Only their names, never what is in the files.
+/// Folders for choosing a project.
 async fn folders(Query(Folder { path }): Query<Folder>) -> Answer {
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(|| "/".into());
-    let at = match path.filter(|path| !path.is_empty()) {
-        Some(path) => path.strip_prefix('~').map_or_else(|| PathBuf::from(&path), |rest| home.join(rest.trim_start_matches(['/', '\\']))),
-        None => home,
-    };
-    let entries = std::fs::read_dir(&at).map_err(|why| Failed(StatusCode::NOT_FOUND, format!("{} cannot be opened: {why}", at.display())))?;
-    let mut inside: Vec<Value> = entries
-        .flatten()
-        .filter(|entry| entry.path().is_dir() && !entry.file_name().to_string_lossy().starts_with('.'))
-        .map(|entry| {
-            let project = SIGNS.iter().any(|name| entry.path().join(name).exists());
-            json!({ "name": entry.file_name().to_string_lossy(), "path": entry.path(), "project": project })
-        })
-        .collect();
-    inside.sort_by_key(|entry| (entry["project"] == false, entry["name"].as_str().unwrap_or_default().to_lowercase()));
-    give(json!({ "path": at, "up": at.parent(), "folders": inside }))
+    let at = places::place(path);
+    let shown = at.display().to_string();
+    let found = tokio::task::spawn_blocking(move || places::inside(&at)).await.unwrap_or_else(|why| Err(std::io::Error::other(why)));
+    give(found.map_err(|why| Failed(StatusCode::NOT_FOUND, format!("{shown} cannot be opened: {why}")))?)
+}
+
+/// Projects that are on this computer, to choose from without looking for them.
+async fn near(State(app): State<App>) -> Answer {
+    let known: Vec<String> = app.engine.store.projects().map_err(Error::from)?.into_iter().map(|project| project.path).collect();
+    give(tokio::task::spawn_blocking(move || places::near(&known)).await.unwrap_or_default())
 }
 
 async fn settings(State(app): State<App>, Json(new): Json<Value>) -> Answer {
@@ -137,10 +148,19 @@ async fn settings(State(app): State<App>, Json(new): Json<Value>) -> Answer {
     if let Some(main) = new.get("mainApp").filter(|main| main.is_string() || main.is_null()) {
         app.engine.store.save_setting("mainApp", main).map_err(Error::from)?;
     }
-    if let Some(window) = new["browserWindow"].as_bool() {
+    if let Some(folded) = new["folded"].as_array() {
+        let folded: Vec<&str> = folded.iter().filter_map(|id| id.as_str()).collect();
+        app.engine.store.save_setting("folded", &folded).map_err(Error::from)?;
+    }
+    // The app sends all settings at once, so the browser only ends when this one is another.
+    let shown = app.engine.store.setting::<bool>("browserWindow").map_err(Error::from)?.unwrap_or(false);
+    if let Some(window) = new["browserWindow"].as_bool().filter(|window| *window != shown) {
         app.engine.store.save_setting("browserWindow", &window).map_err(Error::from)?;
         // It comes back the other way with the next page.
         app.engine.end_browser().await;
+    }
+    if let Some(tell) = new.get("tell").and_then(|tell| serde_json::from_value::<harnex_engine::Tell>(tell.clone()).ok()) {
+        app.engine.store.save_setting("tell", &tell).map_err(Error::from)?;
     }
     if let Some(most) = new["atOnce"].as_u64() {
         app.engine.store.save_setting("atOnce", &most.min(100)).map_err(Error::from)?;
@@ -154,10 +174,14 @@ async fn harnesses(State(app): State<App>) -> Answer {
     let engine = app.engine.clone();
     // Looking for twenty programs touches the disk a lot.
     let all = tokio::task::spawn_blocking(move || engine.harnesses()).await.unwrap_or_default();
-    give(json!({ "harnesses": all, "presets": harnex_agents::PRESETS, "provider": app.engine.shared_provider(), "mainApp": app.engine.main_app(), "atOnce": app.engine.at_once() }))
+    give(json!({ "harnesses": all, "presets": harnex_agents::PRESETS, "provider": app.engine.shared_provider(), "endpoints": app.engine.endpoints(), "mainApp": app.engine.main_app(), "atOnce": app.engine.at_once() }))
 }
 async fn set_harness(State(app): State<App>, Path(id): Path<String>, Json(edit): Json<Value>) -> Answer {
-    give(app.engine.save_setup(&id, &edit)?)
+    let saved = app.engine.save_setup(&id, &edit)?;
+    if edit["off"] == true {
+        app.engine.drop_spare_of(&id).await;
+    }
+    give(saved)
 }
 #[derive(Deserialize)]
 struct AccountName {
@@ -170,17 +194,26 @@ async fn name_account(State(app): State<App>, Path(id): Path<String>, Json(Accou
     give(app.engine.name_account(&id, &name, false)?)
 }
 async fn drop_account(State(app): State<App>, Path(id): Path<String>) -> Answer {
-    app.engine.drop_account(&id)?;
+    app.engine.drop_account(&id).await?;
     done()
 }
 async fn look(State(app): State<App>, Path(id): Path<String>) -> Answer {
     give(app.engine.look(&id).await?)
+}
+/// How much of the plan is used. Asking costs nothing.
+async fn limits(State(app): State<App>, Path(id): Path<String>) -> Answer {
+    give(app.engine.limits(&id).await?)
 }
 async fn update(State(app): State<App>, Path(id): Path<String>) -> Answer {
     // It goes on when the page that asked for it is closed.
     let engine = app.engine.clone();
     let done = tokio::spawn(async move { engine.update(&id).await }).await.map_err(|why| Failed(StatusCode::INTERNAL_SERVER_ERROR, why.to_string()))?;
     give(done?)
+}
+/// Starts a program ahead of a new chat. The app does not wait for it.
+async fn warm(State(app): State<App>, Path(id): Path<String>) -> Answer {
+    app.engine.warm(&id).await?;
+    done()
 }
 async fn check_harness(State(app): State<App>, Path(id): Path<String>) -> Answer {
     give(app.engine.check(&id).await?)
@@ -190,9 +223,34 @@ struct InTerminal {
     install: bool,
 }
 async fn terminal(State(app): State<App>, Path(id): Path<String>, Json(InTerminal { install }): Json<InTerminal>) -> Answer {
-    app.engine.open_terminal(&id, install)?;
+    give(app.engine.open_terminal(&id, install)?)
+}
+async fn terminals(State(app): State<App>) -> Answer {
+    give(json!({ "all": app.engine.terminals(), "shells": app.engine.shells() }))
+}
+async fn new_terminal(State(app): State<App>, Json(new): Json<harnex_engine::NewTerm>) -> Answer {
+    give(app.engine.new_terminal(new).await?)
+}
+async fn close_terminal(State(app): State<App>, Path(id): Path<String>) -> Answer {
+    app.engine.close_terminal(&id).await?;
     done()
 }
+async fn add_endpoint(State(app): State<App>, Json(new): Json<Value>) -> Answer {
+    give(app.engine.save_endpoint(None, &new)?)
+}
+
+async fn set_endpoint(State(app): State<App>, Path(id): Path<String>, Json(new): Json<Value>) -> Answer {
+    give(app.engine.save_endpoint(Some(&id), &new)?)
+}
+
+async fn drop_endpoint(State(app): State<App>, Path(id): Path<String>) -> Answer {
+    give(app.engine.drop_endpoint(&id)?)
+}
+
+async fn endpoint_models(State(app): State<App>, Json(new): Json<Value>) -> Answer {
+    give(app.engine.endpoint_models(&new).await?)
+}
+
 async fn provider(State(app): State<App>, Json(new): Json<Value>) -> Answer {
     give(app.engine.save_provider(&new)?)
 }
@@ -229,6 +287,10 @@ async fn add_agent(State(app): State<App>, Path(id): Path<String>, Json(new): Js
 }
 async fn edit_agent(State(app): State<App>, Path((id, agent)): Path<(String, String)>, Json(edit): Json<Value>) -> Answer {
     give(room(&app, &id).await?.edit_agent(&agent, &edit)?)
+}
+async fn warm_agent(State(app): State<App>, Path((id, agent)): Path<(String, String)>) -> Answer {
+    room(&app, &id).await?.warm(&agent);
+    done()
 }
 async fn stop_agent(State(app): State<App>, Path((id, agent)): Path<(String, String)>) -> Answer {
     room(&app, &id).await?.interrupt(&agent)?;
@@ -297,8 +359,63 @@ async fn answer(State(app): State<App>, Path((id, ask)): Path<(String, i64)>, Js
 async fn changes(State(app): State<App>, Path(id): Path<String>) -> Answer {
     give(room(&app, &id).await?.changes().await?)
 }
+async fn kept_change(State(app): State<App>, Path((id, change)): Path<(String, i64)>) -> Answer {
+    give(room(&app, &id).await?.kept_change(change).await?)
+}
+async fn tree(State(app): State<App>, Path(id): Path<String>) -> Answer {
+    give(room(&app, &id).await?.tree().await?)
+}
+#[derive(Deserialize)]
+struct Whose {
+    path: String,
+    by: Option<String>,
+}
+async fn tree_file(State(app): State<App>, Path(id): Path<String>, Query(Whose { path, by }): Query<Whose>, headers: HeaderMap) -> Result<Response, Failed> {
+    let place = room(&app, &id).await?.place_of(by.as_deref(), &path)?;
+    show::file(place, headers.get(header::RANGE).and_then(|range| range.to_str().ok())).await.map_err(|why| Failed(StatusCode::UNPROCESSABLE_ENTITY, why.to_string()))
+}
 async fn decide(State(app): State<App>, Path((id, change)): Path<(String, i64)>, Json(decision): Json<Decision>) -> Answer {
     give(json!({ "written": room(&app, &id).await?.decide_change(change, decision).await? }))
+}
+
+async fn harbor(State(app): State<App>, Path(id): Path<String>) -> Answer {
+    give(room(&app, &id).await?.harbor().await?)
+}
+#[derive(Deserialize)]
+struct Which {
+    path: String,
+}
+async fn loose_file(State(app): State<App>, Path(id): Path<String>, Query(Which { path }): Query<Which>) -> Answer {
+    give(room(&app, &id).await?.loose_file(&path).await?)
+}
+async fn commit(State(app): State<App>, Path(id): Path<String>, Json(new): Json<NewCommit>) -> Answer {
+    give(json!({ "commit": whole(room(&app, &id).await?, |room| async move { room.commit(new).await }).await? }))
+}
+#[derive(Deserialize)]
+struct ForWords {
+    agent: String,
+    files: Vec<String>,
+}
+async fn words(State(app): State<App>, Path(id): Path<String>, Json(ForWords { agent, files }): Json<ForWords>) -> Answer {
+    give(json!({ "message": room(&app, &id).await?.describe(&agent, &files).await? }))
+}
+async fn push(State(app): State<App>, Path(id): Path<String>) -> Answer {
+    whole(room(&app, &id).await?, |room| async move { room.push().await }).await?;
+    done()
+}
+async fn pull_request(State(app): State<App>, Path(id): Path<String>) -> Answer {
+    give(room(&app, &id).await?.pull_request().await?)
+}
+async fn open_pull_request(State(app): State<App>, Path(id): Path<String>, Json(new): Json<NewPull>) -> Answer {
+    give(json!({ "url": whole(room(&app, &id).await?, |room| async move { room.open_pull_request(new).await }).await? }))
+}
+async fn fix(State(app): State<App>, Path(id): Path<String>, Json(To { to, .. }): Json<To>) -> Answer {
+    room(&app, &id).await?.send_problems(&to).await?;
+    done()
+}
+/// Goes on to its end when the page that asked for it is closed: half a commit helps nobody.
+async fn whole<T: Send + 'static, F: Future<Output = Result<T, Error>> + Send + 'static>(room: Arc<Room>, work: impl FnOnce(Arc<Room>) -> F) -> Result<T, Failed> {
+    Ok(tokio::spawn(work(room)).await.map_err(|why| Failed(StatusCode::INTERNAL_SERVER_ERROR, why.to_string()))??)
 }
 
 #[derive(Deserialize)]

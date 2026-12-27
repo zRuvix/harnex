@@ -16,12 +16,14 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::{mpsc, watch},
+    sync::{Notify, mpsc, watch},
     task::JoinHandle,
 };
 
 /// An agent that has nothing to do gives its memory back after this long. Its conversation is kept.
 const IDLE: Duration = Duration::from_secs(15 * 60);
+/// One that was started because somebody looked at its chat, and then got nothing to do, sooner.
+const UNUSED: Duration = Duration::from_secs(4 * 60);
 
 /// Something for an agent to do or to know.
 #[derive(Clone, Debug)]
@@ -65,6 +67,8 @@ pub(crate) struct Runner {
     fresh: Arc<AtomicBool>,
     /// What it is doing is not wanted any more, so it does not go on with it later.
     enough: Arc<AtomicBool>,
+    /// The person is about to write.
+    soon: Arc<Notify>,
     task: JoinHandle<()>,
 }
 
@@ -75,12 +79,18 @@ impl Runner {
         let link = Arc::new(Mutex::new(None));
         let fresh = Arc::new(AtomicBool::new(false));
         let enough = Arc::new(AtomicBool::new(false));
-        let worker = Worker { room, agent, link: link.clone(), fresh: fresh.clone(), enough: enough.clone(), stop: stop.subscribe(), live: None, queue: VecDeque::new(), over: None, cost: 0.0 };
-        Self { jobs, stop, link, fresh, enough, task: tokio::spawn(worker.run(queue)) }
+        let soon = Arc::new(Notify::new());
+        let worker = Worker { soon: soon.clone(), room, agent, link: link.clone(), fresh: fresh.clone(), enough: enough.clone(), stop: stop.subscribe(), live: None, queue: VecDeque::new(), over: None, cost: 0.0 };
+        Self { jobs, stop, link, fresh, enough, soon, task: tokio::spawn(worker.run(queue)) }
     }
 
     pub fn give(&self, job: Job) {
         let _ = self.jobs.send(job);
+    }
+
+    /// Starts its program now, so that nobody waits for that later.
+    pub fn warm(&self) {
+        self.soon.notify_one();
     }
 
     pub fn stop(&self) {
@@ -114,9 +124,12 @@ struct Live {
     incoming: mpsc::UnboundedReceiver<Incoming>,
     /// What it still has to be told about itself, when it could not take that as an instruction.
     rules: Option<String>,
+    /// It has had something to do.
+    used: bool,
 }
 
 struct Worker {
+    soon: Arc<Notify>,
     room: Arc<Room>,
     agent: String,
     link: Arc<Mutex<Option<Arc<Link>>>>,
@@ -132,7 +145,7 @@ struct Worker {
 }
 
 /// What came of a turn.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Outcome {
     said: String,
     stopped: bool,
@@ -145,16 +158,8 @@ impl Worker {
         loop {
             if self.queue.is_empty() {
                 self.settle_mood();
-                match tokio::time::timeout(IDLE, jobs.recv()).await {
-                    Ok(Some(job)) => self.queue.push_back(job),
-                    Ok(None) => return,
-                    Err(_) => {
-                        self.close().await;
-                        match jobs.recv().await {
-                            Some(job) => self.queue.push_back(job),
-                            None => return,
-                        }
-                    }
+                if !self.rest(&mut jobs).await {
+                    return;
                 }
             }
             self.wait_until_it_may().await;
@@ -175,6 +180,13 @@ impl Worker {
             self.room.state().turns.remove(&self.agent);
             self.room.engine.rest_tab(&self.agent).await;
             self.room.emit(Change::Turn { id: self.agent.clone(), task: None });
+            let task = now.iter().find_map(|job| job.about);
+            let title = now.first().map(|job| job.text.chars().take(60).collect::<String>()).unwrap_or_default();
+            let mut did = result.as_ref().ok().cloned();
+            // A task is done only when what it changed can be looked over.
+            if task.is_some() && let Some(did) = did.take() {
+                self.note_changes(title.clone(), task, &did).await;
+            }
             match result {
                 Ok(outcome) if outcome.stopped && self.enough.swap(false, Ordering::Relaxed) => {
                     let said = outcome.said.trim();
@@ -189,7 +201,7 @@ impl Worker {
                 }
                 Ok(outcome) if outcome.stopped => now.into_iter().rev().for_each(|job| self.queue.push_front(job)),
                 Ok(outcome) => {
-                    if let Err(why) = self.pass_on(&now, outcome) {
+                    if let Err(why) = self.pass_on(&now, outcome, &mut jobs) {
                         self.room.trouble(why.to_string());
                     }
                 }
@@ -200,7 +212,66 @@ impl Worker {
                     self.fail(&why);
                 }
             }
+            // In a chat the answer goes first. Nobody has to wait for it until all files are looked through.
+            if let Some(did) = did {
+                self.note_changes(title, task, &did).await;
+            }
         }
+    }
+
+    /// Waits for something to do. False when there will be nothing more.
+    async fn rest(&mut self, jobs: &mut mpsc::UnboundedReceiver<Job>) -> bool {
+        while self.queue.is_empty() {
+            let long = if self.live.as_ref().is_some_and(|live| !live.used) { UNUSED } else { IDLE };
+            let soon = self.soon.clone();
+            tokio::select! {
+                biased;
+                job = jobs.recv() => match job {
+                    Some(job) => self.queue.push_back(job),
+                    None => return false,
+                },
+                () = soon.notified() => self.wake(jobs).await,
+                () = tokio::time::sleep(long), if self.live.is_some() => self.close().await,
+            }
+        }
+        true
+    }
+
+    /// Starts its program before there is anything to do. What goes wrong is said when it matters.
+    async fn wake(&mut self, jobs: &mut mpsc::UnboundedReceiver<Job>) {
+        let ready = self.live.as_ref().is_some_and(|live| !live.link.is_gone()) && !self.fresh.load(Ordering::Relaxed);
+        if self.is_off() {
+            self.close().await;
+        }
+        if ready || !self.room.may_work(&self.agent) {
+            return;
+        }
+        self.live = None;
+        let (room, agent) = (self.room.clone(), self.agent.clone());
+        let mut early = None;
+        let started = {
+            let start = self.start(true);
+            tokio::pin!(start);
+            loop {
+                tokio::select! {
+                    started = &mut start => break started,
+                    Some(job) = jobs.recv(), if early.is_none() => {
+                        room.mood(&agent, Mood::Waking);
+                        early = Some(job);
+                    }
+                }
+            }
+        };
+        self.queue.extend(early);
+        if let Err(why) = started {
+            tracing::info!("{agent} could not be started early: {why}");
+            self.close().await;
+        }
+    }
+
+    /// The person turned its program off.
+    fn is_off(&self) -> bool {
+        self.room.agent(&self.agent).is_ok_and(|agent| self.room.engine.is_off(&agent.app))
     }
 
     fn fail(&self, why: &Error) {
@@ -243,6 +314,9 @@ impl Worker {
                 let _ = self.room.change_agent(&self.agent, |agent| agent.held = true);
                 let _ = self.room.talk(&self.agent, YOU, Said::Note { text: format!("{} has used what it may use today. Let it go on if you want.", agent.name) });
             }
+            if self.is_off() {
+                self.close().await;
+            }
             self.settle_mood();
             if stirred.changed().await.is_err() {
                 return;
@@ -276,37 +350,58 @@ impl Worker {
         now
     }
 
-    async fn start(&mut self) -> Result<PathBuf> {
+    /// Gets its copy and its program ready. `early` means that nobody waits for it yet.
+    async fn start(&mut self, early: bool) -> Result<PathBuf> {
         if self.fresh.swap(false, Ordering::Relaxed) {
             self.close().await;
         }
         let agent = self.room.agent(&self.agent)?;
-        let copy = self.room.work.prepare(&self.agent).await?;
-        if self.live.is_none() {
+        let work = &self.room.work;
+        if self.live.is_some() {
+            return Ok(work.prepare(&self.agent).await?);
+        }
+        if !early {
             self.room.mood(&self.agent, Mood::Waking);
+        }
+        let copy = {
             self.room.log(&self.agent, format!("Starting {}", self.room.engine.name_of(&agent.app)));
-            let (heard, incoming) = mpsc::unbounded_channel();
             let engine = &self.room.engine;
             let launch = engine.launch(&agent.app, &agent.options).await?;
-            let link = Arc::new(Link::start(&launch, &copy, heard).await?);
+            let (copy, started) = if launch.anywhere {
+                let nowhere = engine.nowhere()?;
+                tokio::join!(work.prepare(&self.agent), engine.link(&agent.app, &launch, &nowhere))
+            } else {
+                let copy = work.prepare(&self.agent).await?;
+                let started = engine.link(&agent.app, &launch, &copy).await;
+                (Ok(copy), started)
+            };
+            let (link, incoming) = started?;
+            let link = Arc::new(link);
             *self.link.lock().unwrap() = Some(link.clone());
+            let copy = copy?;
             let rules = prompt::rules(&self.room, &agent, launch.ask_for_no_helpers);
             let tools = engine.access(&self.room.id, &self.agent);
             let opened = link.open(&copy, Some(&tools), &rules, agent.may, agent.session.as_deref()).await;
             engine.saw(&agent.app, &opened);
             let opened = opened?;
             self.cost = 0.0;
-            if !opened.resumed || agent.session.is_none() {
-                self.room.change_agent(&self.agent, |agent| agent.session = Some(opened.session.clone()))?;
-            }
             self.room.log(&self.agent, if opened.resumed { "Goes on where it was" } else { "Connected" });
-            self.live = Some(Live { link, session: opened.session, incoming, rules: (!opened.knows_rules && !opened.resumed).then_some(rules) });
-        }
+            self.live = Some(Live { link, session: opened.session, incoming, rules: (!opened.knows_rules && !opened.resumed).then_some(rules), used: false });
+            copy
+        };
         Ok(copy)
     }
 
     async fn turn(&mut self, jobs: &[Job]) -> Result<Outcome> {
-        let copy = self.start().await?;
+        let copy = self.start(false).await?;
+        if let Some(live) = self.live.as_mut().filter(|live| !live.used) {
+            live.used = true;
+            // Kept only from here on: a conversation in which nothing was said cannot be gone on with.
+            let session = live.session.clone();
+            if self.room.agent(&self.agent)?.session.as_ref() != Some(&session) {
+                self.room.change_agent(&self.agent, |agent| agent.session = Some(session))?;
+            }
+        }
         // With one provider for everybody, it may be too much when all of them ask it at once.
         let _place = self.room.engine.take_place(|| self.room.log(&self.agent, "Waits until another one is through")).await;
         let task = jobs.iter().find_map(|job| job.about);
@@ -365,7 +460,6 @@ impl Worker {
         if turn.refused && outcome.said.trim().is_empty() {
             outcome.said = "I will not do that.".into();
         }
-        self.note_changes(jobs, task, &outcome).await;
         Ok(outcome)
     }
 
@@ -427,16 +521,16 @@ impl Worker {
     }
 
     /// Makes one thing to look over out of all it changed since the person last looked.
-    async fn note_changes(&self, jobs: &[Job], task: Option<i64>, outcome: &Outcome) {
+    async fn note_changes(&self, title: String, task: Option<i64>, outcome: &Outcome) {
         let (base, head) = match self.room.work.collect(&self.agent).await {
             Ok(Some(states)) => states,
             Ok(None) => return,
             Err(why) => return self.room.trouble(format!("What {} changed could not be read: {why}", self.room.name_of(&self.agent))),
         };
         let store = &self.room.engine.store;
-        let title = task.and_then(|id| self.room.task(id).ok()).map(|task| task.title).or_else(|| jobs.first().map(|job| job.text.chars().take(60).collect())).unwrap_or_default();
-        let open = store.changes(&self.room.id).unwrap_or_default().into_iter().find(|change| change.by == self.agent && change.state != ChangeState::Kept);
-        let mut change = open.unwrap_or_else(|| ChangeSet { id: 0, by: self.agent.clone(), title: title.clone(), why: String::new(), at: 0, state: ChangeState::Open, checks: vec![], base: base.clone(), head: String::new() });
+        let title = task.and_then(|id| self.room.task(id).ok()).map_or(title, |task| task.title);
+        let open = store.changes(&self.room.id).unwrap_or_default().into_iter().find(|change| change.by == self.agent && matches!(change.state, ChangeState::Open | ChangeState::Back));
+        let mut change = open.unwrap_or_else(|| ChangeSet { id: 0, by: self.agent.clone(), title: title.clone(), why: String::new(), at: 0, state: ChangeState::Open, checks: vec![], base: base.clone(), head: String::new(), wrote: vec![] });
         if change.head == head {
             return;
         }
@@ -452,7 +546,7 @@ impl Worker {
     }
 
     /// Finishes what is finished, and gives everybody the answer they wait for.
-    fn pass_on(&self, jobs: &[Job], outcome: Outcome) -> Result<()> {
+    fn pass_on(&mut self, jobs: &[Job], outcome: Outcome, more: &mut mpsc::UnboundedReceiver<Job>) -> Result<()> {
         let said = outcome.said.trim().to_string();
         let hops = jobs.iter().map(|job| job.hops).max().unwrap_or(0);
         for id in jobs.iter().filter_map(|job| job.about).collect::<std::collections::BTreeSet<_>>() {
@@ -463,6 +557,11 @@ impl Worker {
                 let waits = state.waiting.iter().any(|(who, about)| *who == self.agent && *about == Some(id));
                 mine && !parts && !waits
             };
+            // The answer it waits for can be here before its own turn is over. Then it goes on with that.
+            while let Ok(job) = more.try_recv() {
+                self.queue.push_back(job);
+            }
+            let ready = ready && !self.queue.iter().any(|job| job.kind == Kind::Answer && job.about == Some(id));
             if ready {
                 finish(&self.room, id, &self.agent, said.clone(), outcome.files.clone(), hops)?;
             }
@@ -476,12 +575,12 @@ impl Worker {
             told.push(&job.from);
             self.room.talk(&self.agent, &job.from, Said::Say { text: said.clone(), typing: false })?;
             if job.from != YOU {
+                // First the answer, then nobody waits any more: in between it would look as if nothing came.
+                self.room.queue(&job.from, Job { files: outcome.files.clone(), hops: hops + 1, ..Job::answer(&self.agent, said.clone(), theirs) });
                 let mut state = self.room.state();
                 if let Some(at) = state.waiting.iter().position(|(who, about)| *who == job.from && *about == theirs) {
                     state.waiting.remove(at);
                 }
-                drop(state);
-                self.room.queue(&job.from, Job { files: outcome.files.clone(), hops: hops + 1, ..Job::answer(&self.agent, said.clone(), theirs) });
             }
         }
         self.room.mood(&self.agent, Mood::Done);

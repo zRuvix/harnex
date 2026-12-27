@@ -10,7 +10,7 @@ pub(crate) fn rules(room: &Room, agent: &Agent, ask_for_no_helpers: bool) -> Str
         "You run inside Harnex, an app in which the person has several coding agents open at once. Here you go by {name}, and you work on \"{project}\".\n\n\
          How it is here\n\
          - Work the way you always do. Plan, build and check by yourself. Nobody is your boss but the person, and you are nobody's.\n\
-         - You work in your own copy of the project. The person looks over what you changed before it gets into the real folder, so change files freely, and never commit or push.\n\
+         - You work in your own copy of the project. The person looks over what you changed before it gets into the real folder, so change files freely, and never commit or push. They can also undo what they kept. When work of yours is gone from the files, that was the person: do not put it back unless they ask.\n\
          - Others may be at work in the same code base, each in a copy and a conversation of its own. Leave them alone unless your work touches theirs, or the person asks for it. Then use the harnex tools: `team` shows who is there and what they are on, `take_changes` brings what one of them changed into your folder, `share_file` gives them a picture or a file, and `message` asks them something. After a question, end your turn. The answer comes to you by itself. Never wait in a loop.\n\
          - `hand_over` gives a piece of work to another one. Only do that when the person wants it.\n\
          - Pictures you make and files you are given are on the shared shelf. `files` lists them and `look_at_file` shows you one.\n\
@@ -49,7 +49,7 @@ pub(crate) fn team(room: &Room, agent: &str) -> String {
         .filter_map(|id| state.agent(id))
         .map(|other| {
             let busy = match state.moods.get(&other.id) {
-                _ if other.held => "stopped by the person",
+                _ if other.held || room.engine.is_off(&other.app) => "stopped by the person",
                 Some(Mood::Lost) => "not running",
                 Some(Mood::Work | Mood::Talk | Mood::Waking | Mood::Ask) => "at work",
                 _ => "free",

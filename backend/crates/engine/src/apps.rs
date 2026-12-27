@@ -2,19 +2,35 @@
 //! and a look at whether one of them works.
 
 use crate::{Engine, Error, Result, no};
-use harnex_agents::{Account, DEMO, Door, Format, HARNESSES, Harness, Helpers, Kind, Knob, Launch, Link, Opened, Opt, PRESETS, Provider, Setup};
+use harnex_agents::{Account, DEMO, Door, Format, HARNESSES, Harness, Helpers, Incoming, Kind, Knob, Launch, Link, Opened, Opt, PRESETS, Provider, Setup};
+use harnex_agent::Endpoint;
 use harnex_core::{Mood, Rights, now};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Instant};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::{Duration, Instant}};
+use tokio::sync::mpsc::UnboundedReceiver;
+
+/// How long a program that was started ahead waits for a chat.
+const SPARE: Duration = Duration::from_secs(4 * 60);
+
+/// A program that runs already and has no conversation yet.
+pub(crate) struct Spare {
+    app: String,
+    link: Link,
+    incoming: UnboundedReceiver<Incoming>,
+    since: Instant,
+}
 
 /// Keys and passwords. They are in a file of their own that only the person can read, never in the
 /// database, and never in anything the app gets.
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Private {
-    provider: Option<Provider>,
+pub(crate) struct Private {
+    pub(crate) provider: Option<Provider>,
     env: BTreeMap<String, BTreeMap<String, String>>,
+    /// Where HarneX Agent finds its models.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) endpoints: Vec<Endpoint>,
 }
 
 /// What a program was like when Harnex last looked.
@@ -45,6 +61,13 @@ pub struct Told {
     looked_up: i64,
 }
 
+/// How much of a plan is used, and when somebody last looked.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Plan {
+    pub at: i64,
+    pub limits: Vec<harnex_agents::Limit>,
+}
+
 /// One of the accounts a program is used with. The first has the program's own id.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Named {
@@ -65,6 +88,8 @@ pub struct Shown {
     pub accounts: bool,
     pub updates: bool,
     pub told: Option<Told>,
+    /// Nothing when it was never asked, or cannot say.
+    pub plan: Option<Plan>,
     /// Where it is on this computer.
     pub program: Option<PathBuf>,
     pub install: &'static str,
@@ -101,11 +126,11 @@ impl Engine {
         self.config.data.join("private.json")
     }
 
-    fn private(&self) -> Private {
+    pub(crate) fn private(&self) -> Private {
         std::fs::read(self.private_file()).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
     }
 
-    fn save_private(&self, private: &Private) -> Result<()> {
+    pub(crate) fn save_private(&self, private: &Private) -> Result<()> {
         let (path, new) = (self.private_file(), self.config.data.join("private.new"));
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create(true).truncate(true);
@@ -137,6 +162,11 @@ impl Engine {
         setup
     }
 
+    /// Whether the person turned it off.
+    pub(crate) fn is_off(&self, app: &str) -> bool {
+        self.store.setting::<Setup>(&format!("app:{app}")).ok().flatten().is_some_and(|setup| setup.off)
+    }
+
     /// Whether Harnex starts the helpers of this one.
     pub(crate) fn gives_helpers(&self, app: &str) -> bool {
         (app == DEMO || harnex_agents::harness(app).is_some_and(|known| known.helpers == Helpers::Given)) && self.setup(app).helpers
@@ -147,10 +177,80 @@ impl Engine {
         let mut setup = self.setup(app);
         if app != DEMO {
             self.known(app)?;
+            if setup.off {
+                return no(format!("{} is turned off. Turn it on in Settings", self.name_of(app)));
+            }
             setup.env.extend(self.home(app)?);
         }
         setup.options.extend(options.iter().map(|(id, value)| (id.clone(), value.clone())));
-        Ok(harnex_agents::launch(app, &setup, self.private().provider.as_ref(), &self.tools()).await?)
+        let mut launch = harnex_agents::launch(app, &setup, self.private().provider.as_ref(), &self.tools()).await?;
+        if app == harnex_agents::OWN {
+            launch.say_along(harnex_agent::META, self.for_own(&setup));
+        }
+        Ok(launch)
+    }
+
+    /// Starts a program for a chat that the person is about to begin. It is not needed for anything,
+    /// so nobody hears about it when that does not work.
+    pub async fn warm(self: &Arc<Self>, app: &str) -> Result<()> {
+        if app == DEMO {
+            return Ok(());
+        }
+        let launch = self.launch(app, &BTreeMap::new()).await?;
+        if !launch.anywhere {
+            return Ok(());
+        }
+        let mut spare = self.spare.lock().await;
+        let since = Instant::now();
+        if let Some(there) = spare.as_mut().filter(|there| there.app == app)
+            && there.link.suits(&launch) {
+                there.since = since;
+        } else {
+            if let Some(old) = spare.take() {
+                old.link.end().await;
+            }
+            let (heard, incoming) = tokio::sync::mpsc::unbounded_channel();
+            let link = Link::start(&launch, &self.nowhere()?, heard).await?;
+            *spare = Some(Spare { app: app.into(), link, incoming, since });
+        }
+        drop(spare);
+        let engine = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(SPARE).await;
+            let Some(engine) = engine.upgrade() else { return };
+            let mut spare = engine.spare.lock().await;
+            if spare.as_ref().is_some_and(|spare| spare.since == since)
+                && let Some(old) = spare.take() {
+                    old.link.end().await;
+                }
+        });
+        Ok(())
+    }
+
+    pub(crate) async fn drop_spare(&self) {
+        if let Some(old) = self.spare.lock().await.take() {
+            old.link.end().await;
+        }
+    }
+
+    /// A folder with nothing in it, for programs that are told later where they work.
+    pub(crate) fn nowhere(&self) -> Result<std::path::PathBuf> {
+        let folder = self.config.data.join("try");
+        std::fs::create_dir_all(&folder)?;
+        Ok(folder)
+    }
+
+    /// The program for an agent: the one that is started already, or a new one.
+    pub(crate) async fn link(&self, app: &str, launch: &Launch, folder: &std::path::Path) -> Result<(Link, UnboundedReceiver<Incoming>)> {
+        if launch.anywhere {
+            let mut spare = self.spare.lock().await;
+            if spare.as_mut().is_some_and(|spare| spare.app == app && spare.link.suits(launch))
+                && let Some(spare) = spare.take() {
+                    return Ok((spare.link, spare.incoming));
+                }
+        }
+        let (heard, incoming) = tokio::sync::mpsc::unbounded_channel();
+        Ok((Link::start(launch, folder, heard).await?, incoming))
     }
 
     /// Remembers what came of a start, for the page of that program.
@@ -197,6 +297,7 @@ impl Engine {
             accounts: known.home.is_some(),
             updates: known.can_update(),
             told: self.told(app),
+            plan: self.store.setting(&format!("plan:{app}")).ok().flatten(),
             program: known.find(&setup.program),
             install: known.how_to_get(),
             sign_in: known.sign_in,
@@ -217,7 +318,7 @@ impl Engine {
         let mut private = self.private();
         let before = self.setup(app);
         let mut whole = serde_json::to_value(&before).map_err(harnex_store::Error::from)?;
-        for key in ["program", "args", "knobs", "options", "helpers", "shared"] {
+        for key in ["program", "args", "knobs", "options", "helpers", "shared", "off"] {
             if let Some(value) = edit.get(key) {
                 whole[key] = value.clone();
             }
@@ -245,11 +346,37 @@ impl Engine {
         self.save_private(&private)?;
         self.store.save_setting(&format!("app:{app}"), &setup)?;
         self.start_anew(|each| each == app);
+        if setup.off != before.off {
+            self.switch(app, setup.off);
+        }
         Ok(self.show(app, known, &private))
     }
 
+    /// Its agents end what they do, and their programs too. What they had to do waits until it is on again.
+    fn switch(&self, app: &str, off: bool) {
+        for room in self.open_rooms() {
+            if off {
+                let state = room.state();
+                for runner in state.agents.iter().filter(|agent| agent.app == app).filter_map(|agent| state.runners.get(&agent.id)) {
+                    runner.stop();
+                    runner.warm();
+                }
+            }
+            room.stir();
+        }
+    }
+
+    /// One that was started ahead and is not wanted any more ends.
+    pub async fn drop_spare_of(&self, app: &str) {
+        let mut spare = self.spare.lock().await;
+        if spare.as_ref().is_some_and(|spare| spare.app == app)
+            && let Some(old) = spare.take() {
+                old.link.end().await;
+            }
+    }
+
     /// Agents that run on these start again with the next thing they do.
-    fn start_anew(&self, on: impl Fn(&str) -> bool) {
+    pub(crate) fn start_anew(&self, on: impl Fn(&str) -> bool) {
         for room in self.open_rooms() {
             let state = room.state();
             for agent in state.agents.iter().filter(|agent| on(&agent.app)) {
@@ -279,9 +406,8 @@ impl Engine {
                 let doors: Vec<Door> = serde_json::from_value(new["doors"].clone()).map_err(|_| Error::No("It needs an address".into()))?;
                 (Some(text("name")).filter(|name| !name.is_empty()).unwrap_or_else(|| "My own".into()), doors)
             };
-            let fine = |url: &str| { let host = url.strip_prefix("http://").map(|rest| rest.split(['/', ':']).next().unwrap_or_default()); url.starts_with("https://") && url.len() > 8 || host.is_some_and(|host| matches!(host, "localhost" | "127.0.0.1" | "[") || host.starts_with("192.168.") || host.starts_with("10.")) };
-            if doors.is_empty() || !doors.iter().all(|door| fine(&door.url)) {
-                return no("The address has to begin with https://, or lead to this computer");
+            if doors.is_empty() || !doors.iter().all(|door| crate::endpoints::is_safe(&door.url)) {
+                return no(crate::endpoints::UNSAFE);
             }
             let key = Some(text("key")).filter(|key| !key.is_empty()).or_else(|| before.filter(|before| before.doors == doors).map(|before| before.key)).unwrap_or_default();
             private.provider = Some(Provider { id, name, doors, model: text("model"), key });
@@ -295,8 +421,7 @@ impl Engine {
     pub async fn check(self: &Arc<Self>, app: &str) -> Result<Checked> {
         self.known(app)?;
         let began = Instant::now();
-        let folder = self.config.data.join("try");
-        std::fs::create_dir_all(&folder)?;
+        let folder = self.nowhere()?;
         let (heard, _news) = tokio::sync::mpsc::unbounded_channel();
         let link = match self.launch(app, &BTreeMap::new()).await {
             Ok(launch) => Link::start(&launch, &folder, heard).await,
@@ -317,21 +442,28 @@ impl Engine {
     }
 
     /// Opens a terminal with one of the commands from the list, for the person to go on in.
-    pub fn open_terminal(&self, app: &str, install: bool) -> Result<()> {
+    pub fn open_terminal(self: &Arc<Self>, app: &str, install: bool) -> Result<crate::TermShown> {
         let known = self.known(app)?;
         let command = if install { known.how_to_get() } else { known.sign_in };
+        if command.is_empty() {
+            return no(format!("{} is a part of Harnex. It only needs an endpoint", known.name));
+        }
         if command.starts_with("See ") {
             return no(command);
         }
-        terminal(command, self.home(app)?.as_ref())
+        let name = format!("{} {}", if install { "Get" } else { "Sign in to" }, known.name);
+        self.terminal_with(command, self.home(app)?, name, crate::NewTerm::default())
     }
 
     /// Everything that could be connected. Those that are here come first.
     pub fn apps(&self) -> Vec<harnex_agents::App> {
         let all = harnex_agents::apps(|app| self.store.setting::<Setup>(&format!("app:{app}")).ok().flatten().map(|setup| setup.program).unwrap_or_default());
+        let ready = self.has_models();
+        let mut all: Vec<_> = all.into_iter().map(|app| if app.id == harnex_agents::OWN && !ready { harnex_agents::App { here: false, hint: "Add an endpoint in Settings".into(), ..app } } else { app }).collect();
+        all.sort_by_key(|app| !app.here);
         all.into_iter().flat_map(|first| {
-            let more: Vec<_> = self.more(&first.id).into_iter().map(|one| harnex_agents::App { name: self.name_of(&one.id), id: one.id, ..first.clone() }).collect();
-            std::iter::once(harnex_agents::App { name: self.name_of(&first.id), ..first }).chain(more)
+            let more: Vec<_> = self.more(&first.id).into_iter().map(|one| harnex_agents::App { name: self.name_of(&one.id), off: self.is_off(&one.id), id: one.id, ..first.clone() }).collect();
+            std::iter::once(harnex_agents::App { name: self.name_of(&first.id), off: self.is_off(&first.id), ..first }).chain(more)
         }).collect()
     }
 
@@ -391,7 +523,7 @@ impl Engine {
         }
         if new {
             // It works like the first one, but for whose it is.
-            let setup = Setup { env: BTreeMap::new(), shared: false, ..self.setup(known.id) };
+            let setup = Setup { env: BTreeMap::new(), shared: false, off: false, ..self.setup(known.id) };
             self.store.save_setting(&format!("app:{id}"), &setup)?;
         }
         all.retain(|one| one.id != id);
@@ -403,7 +535,7 @@ impl Engine {
     }
 
     /// Takes an account away again, with the sign-in Harnex kept for it.
-    pub fn drop_account(&self, app: &str) -> Result<()> {
+    pub async fn drop_account(&self, app: &str) -> Result<()> {
         let known = self.known(app)?;
         if known.id == app {
             return no("The first account belongs to the program itself. Sign out of it there");
@@ -415,6 +547,7 @@ impl Engine {
         if !uses.is_empty() {
             return no(format!("It is still used by {}", uses.join(", ")));
         }
+        self.drop_spare().await;
         let folder = self.account_folder(app);
         if folder.exists() {
             std::fs::remove_dir_all(folder)?;
@@ -423,7 +556,7 @@ impl Engine {
         if private.env.remove(app).is_some() {
             self.save_private(&private)?;
         }
-        for key in ["app", "seen", "told"] {
+        for key in ["app", "seen", "told", "plan"] {
             self.store.save_setting(&format!("{key}:{app}"), &Value::Null)?;
         }
         if self.main_app().as_deref() == Some(app) {
@@ -443,15 +576,36 @@ impl Engine {
         const HOUR: i64 = 3_600_000;
         let known = self.known(app)?;
         let setup = self.setup(app);
-        if let Some(program) = known.find(&setup.program) {
+        if known.is_own() {
+            // It is as old as Harnex. The program itself would open the app when it is asked.
+            self.store.save_setting(&format!("told:{app}"), &Told { version: env!("CARGO_PKG_VERSION").into(), at: now(), ..Told::default() })?;
+        } else if let Some(program) = known.find(&setup.program) {
             let mut env = setup.env;
             env.extend(self.home(app)?);
-            let before = self.told(app).unwrap_or_default();
+            // All accounts use the same program, so what one looked up counts for the others.
+            let before = std::iter::once(known.id.to_string()).chain(self.more(known.id).into_iter().map(|one| one.id)).filter_map(|one| self.told(&one)).max_by_key(|told| told.looked_up).unwrap_or_default();
             let old = now() - before.looked_up > HOUR;
-            let newest = async { if old { harnex_agents::latest(known).await } else { None } };
+            let newest = async { if old { harnex_agents::latest(known, &program).await } else { None } };
             let (version, account, latest) = tokio::join!(harnex_agents::version(&program, &env), harnex_agents::account(known, &program, &env), newest);
-            let told = Told { version, account, looked_up: if latest.is_some() { now() } else { before.looked_up }, latest: latest.unwrap_or(before.latest), at: now() };
+            let told = Told { version, account, looked_up: if old { now() } else { before.looked_up }, latest: latest.unwrap_or(before.latest), at: now() };
             self.store.save_setting(&format!("told:{app}"), &told)?;
+        }
+        Ok(self.show(app, known, &self.private()))
+    }
+
+    /// Asks a program how much of the plan is used. Not more often than every minute.
+    pub async fn limits(&self, app: &str) -> Result<Shown> {
+        let known = self.known(app)?;
+        let setup = self.setup(app);
+        let key = format!("plan:{app}");
+        let fresh = self.store.setting::<Plan>(&key)?.is_some_and(|plan| now() - plan.at < 60_000);
+        if let Some(program) = known.find(&setup.program).filter(|_| !fresh) {
+            let mut env = setup.env;
+            env.extend(self.home(app)?);
+            // One that did not answer keeps what it said before. How old that is stands beside it.
+            if let Some(limits) = harnex_agents::limits(known, &program, &env).await {
+                self.store.save_setting(&key, &Plan { at: now(), limits })?;
+            }
         }
         Ok(self.show(app, known, &self.private()))
     }
@@ -469,6 +623,7 @@ impl Engine {
                 return no(format!("{} is at work. Update when it is through, or stop it first", agent.name));
             }
         }
+        self.drop_spare().await;
         harnex_agents::update(known, &program).await?;
         self.start_anew(mine);
         for one in self.more(known.id).iter().map(|one| one.id.as_str()).chain([known.id]).filter(|one| *one != app) {
@@ -516,22 +671,3 @@ impl Engine {
     }
 }
 
-/// `command` comes from Harnex' own list and from nowhere else. `home` is the folder of the account
-/// it is for, under the name the program knows it by.
-fn terminal(command: &str, home: Option<&(String, String)>) -> Result<()> {
-    use std::process::{Command, Stdio};
-    let start = |program: &str, args: &[&str]| Command::new(program).args(args).envs(home.map(|(name, folder)| (name, folder))).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok();
-    // Elsewhere the terminal may be running already, and then it does not get our variables.
-    let inside = home.filter(|_| !cfg!(windows)).map_or_else(|| command.to_string(), |(name, folder)| format!("export {name}='{}'; {command}", folder.replace('\'', "'\\''")));
-    let opened = if cfg!(windows) {
-        start("cmd", &["/C", "start", "Harnex", "cmd", "/K", command])
-    } else if cfg!(target_os = "macos") {
-        let quoted = inside.replace('\\', "\\\\").replace('"', "\\\"");
-        start("osascript", &["-e", &format!("tell application \"Terminal\" to do script \"{quoted}\""), "-e", "tell application \"Terminal\" to activate"])
-    } else {
-        // It stays open afterwards, so that what was said can be read.
-        let line = format!("{inside}; exec \"${{SHELL:-sh}}\"");
-        [("x-terminal-emulator", "-e"), ("gnome-terminal", "--"), ("konsole", "-e"), ("kitty", "--"), ("alacritty", "-e"), ("xterm", "-e")].iter().any(|(program, flag)| start(program, &[flag, "sh", "-c", &line]))
-    };
-    if opened { Ok(()) } else { no("Harnex found no terminal. Open one yourself and type it there.") }
-}

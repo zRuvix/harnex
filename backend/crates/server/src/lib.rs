@@ -6,10 +6,13 @@
 mod api;
 mod guard;
 mod live;
+mod places;
 mod mcp;
+mod show;
 mod site;
 
 use axum::{Router, extract::DefaultBodyLimit, middleware, routing::{any, get, post}};
+pub use harnex_engine::own_agent;
 use harnex_engine::{Config, Engine, new_key};
 use std::{path::PathBuf, sync::Arc};
 use tokio::{net::TcpListener, sync::watch, task::JoinHandle};
@@ -19,7 +22,7 @@ pub struct Options {
     pub data: PathBuf,
     /// 0 takes any that is free.
     pub port: u16,
-    /// The program that is started again as a bridge and as the demo agent.
+    /// The program that is started again as a bridge and as one of Harnex's own agents.
     pub program: PathBuf,
     pub browser_window: bool,
 }
@@ -79,12 +82,14 @@ pub async fn start(options: Options) -> anyhow::Result<Running> {
     let listener = TcpListener::bind(("127.0.0.1", options.port)).await?;
     let port = listener.local_addr()?.port();
     let engine = Engine::new(Config { data: options.data, port, program: options.program, browser_window: options.browser_window })?;
+    engine.watch_for_alerts();
     let key = new_key(24);
     let app = App { engine: engine.clone(), key: key.as_str().into(), port };
     let inside = Router::new()
         .nest("/api", api::routes())
         .route("/api/events", any(live::events))
         .route("/api/live/{agent}", any(live::view))
+        .route("/api/terminals/{term}/live", any(live::terminal))
         .fallback(get(site::serve))
         .layer(middleware::from_fn_with_state(app.clone(), guard::person));
     let router = Router::new()

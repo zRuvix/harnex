@@ -17,8 +17,9 @@ fn main() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1).peekable();
     let runtime = tokio::runtime::Runtime::new()?;
     match args.peek().map(String::as_str) {
-        // These two are started by Harnex itself and speak over their input and output.
+        // These are started by Harnex itself and speak over their input and output.
         Some("demo-agent") => runtime.block_on(harnex_agents::demo::run()),
+        Some("agent") => runtime.block_on(harnex_engine::own_agent()),
         Some("mcp-bridge") => runtime.block_on(harnex_agents::bridge::run()),
         Some("doctor") => doctor(),
         Some("help" | "--help" | "-h") => print!("{HELP}"),

@@ -10,16 +10,19 @@ publish.workspace = true
 [dependencies]
 harnex-core.workspace = true
 harnex-store.workspace = true
+harnex-agent.workspace = true
 harnex-agents.workspace = true
 harnex-browser.workspace = true
 harnex-work.workspace = true
 base64.workspace = true
 getrandom.workspace = true
+portable-pty.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
