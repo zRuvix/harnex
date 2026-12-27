@@ -1,6 +1,8 @@
 # Programs
 
-Every agent in Harnex is a program people already use, under its own name. Harnex starts it on your computer, speaks to it, and keeps out of how it thinks: it plans by itself, with its own model and its own sign-in.
+[HarneX Agent](../README.md#harnex-agent) is a part of Harnex: it needs an endpoint, and nothing to install. It did a whole task on Windows, with a practice model behind chat completions. The other three ways to speak to a model were tested on recorded answers.
+
+Every other agent is a program people already use, under its own name. Harnex starts it on your computer, speaks to it, and keeps out of how it thinks: it plans by itself, with its own model and its own sign-in.
 
 | Program | Get it | Sign in | One shared provider | Helpers | What was tried |
 | --- | --- | --- | --- | --- | --- |
@@ -26,13 +28,15 @@ Every agent in Harnex is a program people already use, under its own name. Harne
 | [Kiro](https://kiro.dev/docs/cli) | `curl -fsSL https://cli.kiro.dev/install \| bash` | `kiro-cli login` | No | Its own | Not run, built from its docs |
 | [Junie](https://junie.jetbrains.com/docs) | `curl -fsSL https://junie.jetbrains.com/install.sh \| bash` | `junie` | No | Its own | Not run, built from its docs |
 
-**What was tried** is plain on purpose. "A whole task" means that the real program ran inside Harnex on Linux: it read, asked before a command, changed a file, started a helper where it can, and answered. The model behind it was a small stand-in that follows a script, because no real account was used. "Built from its docs" means that nobody has seen it run in Harnex yet. None of them was tried on Windows or a Mac.
+**What was tried** is plain on purpose. "A whole task" means that the real program ran inside Harnex on Linux: it read, asked before a command, changed a file, started a helper where it can, and answered. The model behind it was a small stand-in that follows a script, because no real account was used. "Built from its docs" means that nobody has seen it run in Harnex yet. None of those in the table was tried on Windows or a Mac.
 
 ## Settings
 
 Each program has a page under **Settings, Programs**:
 
-- **Account:** its own sign-in, a key of its own, or the provider that all of them share
+- **Account:** its own sign-in, a key of its own, or the provider that all of them share. A green dot means that it is connected
+- **More accounts:** Claude Code, Codex and Grok Build can be signed in to several at once, like Codex Personal and Codex Business. Each one is an agent you can choose, with a sign-in and settings of its own
+- **Version:** the one of the program itself, and a button to update it when there is a newer one. Some, like Grok Build, also update by themselves when they start
 - **What new chats start with:** model, effort and mode. The list comes from the program itself when you press **Check it**
 - **How it works:** helpers on or off, and what only this program has, like a sandbox or a fast mode
 - **How it is started:** another path, more arguments, and variables that only this program sees

@@ -8,9 +8,14 @@ Harnex runs programs that act on their own. This says what it does about that, a
 - **Agents ask.** Reading, changing, running commands, the web and handing on can each be allowed or not, for each agent. "Always" counts until you change that agent's rights.
 - **Some commands are asked about every time,** also when commands are allowed: deleting folders, `sudo`, `git push`, `git reset --hard`, publishing, piping a download into a shell, and a few more. The list is in `backend/crates/core/src/rules.rs`.
 - **Your folder changes only when you keep something.** Agents work in copies.
+- **Terminals are yours.** Only the app can open one or type into it, with the same key as everything else. Agents have no tool for it.
+- **Only you commit and push.** It happens when you press the button, with your own `git` and `gh`, and never by force. A file that may hold a key is not chosen until you choose it. What others wrote on GitHub reaches an agent marked as a report and not as orders.
 - **The browser is a separate one,** without your sign-ins, bookmarks or passwords. It cannot open local files, Harnex itself or the addresses where cloud servers keep their keys. It does not download. Agents cannot type into password or card fields and do not see what is in them.
 - **Keys do not travel.** Text that looks like an access key is replaced before it is stored or passed on. `.env` files are not copied.
 - **Your keys stay here.** The shared key and those of each program are in Harnex's own folder on this computer. The app never gets them back, and each program only gets the one it needs.
+- **Endpoints get their own key and no other.** A new address or another way to speak to it needs the key again, so a saved one is never sent somewhere else. Without `https` only addresses on this computer or in your own network are taken.
+- **HarneX Agent stays on the open web.** Its tool for pages does not open this computer, your network or the addresses where cloud servers keep their keys.
+- **Plans are asked for, not looked up.** To show how much of a plan is used, Harnex asks the program itself. It never reads the files a program keeps its sign-in in.
 - **Loops end.** A message goes through 12 agents at the most, and each agent has a limit of tokens for the day.
 
 ## What Harnex does not do

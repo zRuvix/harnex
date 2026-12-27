@@ -14,11 +14,23 @@
 
 ## Agents
 
-Harnex does not talk to models. It starts the agent programs people already have and speaks the [Agent Client Protocol](https://agentclientprotocol.com) with them: JSON, line by line, over their input and output. Most of them speak it themselves. Claude Code and Codex get it from an adapter that is started with `npx`, in a fixed version, and Pi from a small extension in `agents/src/pi.js`.
+Harnex itself does not talk to models. It starts agent programs, those people already have and [one of its own](#harnex-agent), and speaks the [Agent Client Protocol](https://agentclientprotocol.com) with them: JSON, line by line, over their input and output. Most of them speak it themselves. Claude Code and Codex get it from an adapter that is started with `npx`, in a fixed version, and Pi from a small extension in `agents/src/pi.js`.
 
 `backend/crates/agents/src/catalog.rs` lists the programs Harnex knows, with how each is started, signed in, given a key and set. Another one that speaks the protocol is one more entry there. [PROGRAMS.md](PROGRAMS.md) says what was tried.
 
 Each agent has a runner (`engine/src/runner.rs`) with a queue. It gives the agent one turn at a time: what you wrote, exactly as you wrote it, or a task. What comes meanwhile waits for the next turn. When the turn ends, the runner collects what was changed. You can end a turn at any time. A program that crashes is started again once. After that the agent is paused and you are told why.
+
+## HarneX Agent
+
+`backend/crates/hx` is an agent like the others: a program of its own (`harnex agent`) that speaks the same protocol. So it has the same rights, questions, copies and changes, and when it crashes nothing else does.
+
+- `wire/` speaks to models in four ways: chat completions, Responses, Anthropic's Messages and Gemini. What a model thought is only given back to the same model.
+- `turn.rs` is the loop. Calls that only read start while the answer is still being written and run side by side. Those that change something wait for each other.
+- `tools.rs` has the tools, with `edit.rs`, `search.rs`, `shell.rs` and `fetch.rs` behind them. `mcp.rs` adds those of other servers.
+- `compact.rs` sums up what is too long. `store.rs` keeps conversations for 60 days, with keys taken out.
+- `know.rs` puts together what it is told first: rules, skills and helpers. `hooks.rs` runs what is in `hooks.json`.
+
+Its endpoints and keys come from Harnex when a conversation opens, in `_meta.harnexAgent`. They are in no variable and no file that another program could read, and the log leaves that line out.
 
 ## How they share
 
@@ -45,7 +57,7 @@ When an agent makes a picture (Codex does), it arrives inside the protocol. Harn
 
 ## Changes
 
-No agent works in your folder. `work` keeps a Git store of its own, outside the project, and gives every agent a full copy. After each turn the difference between that copy and the last thing you saw becomes one change to review. What you keep is merged into your folder with a three-way merge. If you edited the same lines meanwhile, Harnex says so and writes nothing. The project's own `.git` is never written to.
+No agent works in your folder. `work` keeps a Git store of its own, outside the project, and gives every agent a full copy. After each turn the difference between that copy and the last thing you saw becomes one change to review. What you keep is merged into your folder with a three-way merge. If you edited the same lines meanwhile, Harnex says so and writes nothing. What each file was before and after stays in the store, so keeping can be undone later the same way: with a merge that leaves alone what came after it, or not at all. The project's own `.git` is only written to when you press **Commit**, and only the files you chose get in. `work/src/ship.rs` does that with your own `git`, so your name, your hooks and your sign-in count as always. A push is never forced. Pull requests go through `gh`.
 
 `node_modules` and `.venv` are linked and not copied. Files named `.env` are left out.
 
@@ -62,6 +74,10 @@ Harnex drives Chrome, Edge or Chromium over its debugging protocol, with a profi
 It then says "press e12". That takes far fewer tokens than pictures and does not miss. The app shows the tab live, and the page glows while an agent uses it. While you have control the agent waits.
 
 It is fast because nothing waits for a fixed time. After a press, Harnex watches the page itself and goes on once it has been still for a moment. A page that never rests is given a third of a second.
+
+## Terminals
+
+A terminal is a real one (`engine/src/term.rs`), with ConPTY on Windows. It belongs to the backend and not to the page, so it goes on when the page is loaded again. The last 400 KB are kept for whoever looks next. Agents have no way to it.
 
 ## Events
 

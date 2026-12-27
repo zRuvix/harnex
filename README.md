@@ -4,11 +4,11 @@
 
 Claude Code, Codex, Antigravity, OpenCode, Pi and 16 more, all in one app on your own computer.
 
-Each agent is the real program, with a chat of its own. Run as many as you like on the same project. They work side by side, each in a copy, and share when it helps: files, pictures and changes go from one to another, on the canvas or in the chat. Whatever they change waits for you, line by line, before it reaches your folder.
+There is also one of its own, HarneX Agent, which works with any model you give it. The others are the real programs, each with a chat of its own. Run as many as you like on the same project. They work side by side, each in a copy, and share when it helps: files, pictures and changes go from one to another, on the canvas or in the chat. Whatever they change waits for you, line by line, before it reaches your folder.
 
 ## Start it
 
-You need [Node.js](https://nodejs.org) 22 or newer, [Rust](https://rustup.rs) 1.92 or newer, and Git.
+You need [Node.js](https://nodejs.org) 22 or newer, [Rust](https://rustup.rs) 1.92 or newer, and Git. For pull requests you also need [GitHub's `gh`](https://cli.github.com), signed in.
 
 ```sh
 npm run setup      # once
@@ -33,15 +33,27 @@ There is also a demo agent. It needs no account and follows a script, so you can
 
 `harnex doctor` shows what is on your computer.
 
+## HarneX Agent
+
+The agent that is a part of Harnex. It needs no other program, only a model. Open **Settings, Programs, HarneX Agent** and add an endpoint: OpenRouter, Anthropic, OpenAI, Google, xAI, Ollama, or any address that speaks chat completions, Responses, Anthropic's Messages or Google's Gemini. Add as many endpoints as you like and pick several models at each. All of them are in the list under a chat.
+
+- **Tools:** read, find, edit and write files, run commands (also in the background), search the web, open pages, keep a plan, and every MCP tool it is given. What does not get in each other's way runs at the same time, and reading begins while the model still writes.
+- **Helpers:** up to eight at once, each with its own context, and on a quicker model if you choose one.
+- **Long work:** it sums up when a conversation gets too long, tries again when an endpoint stumbles, goes on with a second model if you set one, and notices when it goes in circles.
+- **Yours:** it reads `AGENTS.md` and `CLAUDE.md`, skills, helpers of your own and hooks.
+
+It looks things up with DuckDuckGo, so searching needs no key. [How it works](docs/ARCHITECTURE.md#harnex-agent).
+
 ## What is in it
 
 - **Chats:** one for each agent. See its steps, its plan and its helpers, choose the model, the effort and how freely it works, and stop it at any time.
 - **Canvas:** the same agents as cards. A wire means that two can share. Drag a file onto one to give it to them.
 - **Files:** pictures and files that agents make and give to each other, and short facts all of them know.
 - **Browser:** the page an agent uses, live. It glows while the agent is on it. Take control at any time, and hand it back.
-- **Changes:** what each agent changed. Keep it, undo parts of it, or send it back with a word.
+- **Changes:** what each agent changed. Keep it, undo parts of it, or send it back with notes on single lines. What you kept can be undone later. Then commit it, push it and open the pull request, and let an agent fix a failed check.
 - **Tasks:** what should still be done, for anybody or for one of them.
-- **Usage:** tokens for each agent, with a limit for the day.
+- **Terminal:** your own, under every page, with Ctrl and `` ` ``. In the project or in the copy an agent works in. What runs in it goes on when you put it away.
+- **Usage:** tokens for each agent, with a limit for the day. How much of your Claude, Codex, Grok and Antigravity plans is used is always in sight at the bottom left. Press it to see every limit and when it starts again.
 
 ## Where things are
 
