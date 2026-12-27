@@ -24,7 +24,7 @@ impl Room {
     pub async fn second_look(self: &Arc<Self>, id: i64, new: NewLook) -> Result<()> {
         let change = self.engine.store.changes(&self.id)?.into_iter().find(|change| change.id == id).ok_or(Error::Missing("That change"))?;
         if change.state != ChangeState::Open { return no("That was decided already"); }
-        if new.app != harnex_agents::DEMO && self.engine.known(&new.app).is_err() { return no("Harnex does not know that program"); }
+        if !harnex_agents::is_demo(&new.app) && self.engine.known(&new.app).is_err() { return no("Harnex does not know that program"); }
         if self.engine.is_off(&new.app) { return no(format!("{} is turned off", self.engine.name_of(&new.app))); }
         let author = self.agent(&change.by)?;
         let text = in_words(&self.work.parts(&change.base, &change.head).await?);

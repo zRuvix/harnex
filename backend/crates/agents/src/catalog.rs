@@ -302,8 +302,13 @@ pub const HARNESSES: &[Harness] = &[
 /// HarneX Agent, which is a part of Harnex and needs nothing but a model.
 pub const OWN: &str = "hx";
 
-/// The one that is always there. It follows a script and needs no account.
-pub const DEMO: &str = "demo";
+/// Follows a script and needs no account. The tests work with it, and what people get does not have it.
+const DEMO: &str = "demo";
+
+/// Whether this is the one for the tests. In a finished program nothing is.
+pub fn is_demo(id: &str) -> bool {
+    cfg!(debug_assertions) && id == DEMO
+}
 
 /// What the app shows of one of them.
 #[derive(Clone, Debug, Serialize)]
@@ -390,14 +395,13 @@ pub(crate) fn itself() -> std::io::Result<PathBuf> {
 /// the person named.
 pub fn apps(look: &Look, own: impl Fn(&str) -> String) -> Vec<App> {
     let mut apps: Vec<App> = HARNESSES.iter().map(|harness| harness.app(look, &own(harness.id))).collect();
-    apps.push(App { id: DEMO.into(), name: "Demo agent".into(), icon: "cpu", here: true, hint: "Follows a script, needs no account".into(), draws: true, off: false });
     apps.sort_by_key(|app| !app.here);
     apps
 }
 
 /// Whether this one can make pictures by itself.
 pub fn draws(id: &str) -> bool {
-    id == DEMO || harness(id).is_some_and(|harness| harness.draws)
+    is_demo(id) || harness(id).is_some_and(|harness| harness.draws)
 }
 
 /// The name people know it by.
@@ -410,8 +414,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_demo_agent_is_always_there() {
-        assert!(apps(&Look::now(), |_| String::new()).iter().any(|app| app.id == DEMO && app.here));
+    fn the_demo_agent_is_not_shown() {
+        let apps = apps(&Look::now(), |_| String::new());
+        assert!(apps.iter().all(|app| app.id != DEMO) && apps.iter().any(|app| app.id == OWN && app.here));
     }
 
     #[test]

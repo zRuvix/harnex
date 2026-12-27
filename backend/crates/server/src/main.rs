@@ -18,6 +18,7 @@ fn main() -> anyhow::Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
     match args.peek().map(String::as_str) {
         // These are started by Harnex itself and speak over their input and output.
+        #[cfg(debug_assertions)]
         Some("demo-agent") => runtime.block_on(harnex_agents::demo::run()),
         Some("agent") => runtime.block_on(harnex_engine::own_agent()),
         Some("mcp-bridge") => runtime.block_on(harnex_agents::bridge::run()),

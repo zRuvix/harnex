@@ -17,7 +17,7 @@ mod pi;
 mod provider;
 mod session;
 
-pub use catalog::{App, DEMO, HARNESSES, Harness, Helpers, Kind, Knob, OWN, apps, draws, harness, name_of};
+pub use catalog::{App, HARNESSES, Harness, Helpers, Kind, Knob, OWN, apps, draws, harness, is_demo, name_of};
 pub use launch::{Launch, Setup, launch, prepare, split};
 pub use look::{Account, Limit, account, latest, limits, update, version};
 pub use path::{Look, find};

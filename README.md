@@ -30,8 +30,6 @@ npm install -g opencode-ai
 
 It uses the sign-in they already have and never sees your password. Or put in one key for all of them, under Settings. [All programs, and what was tried with each](docs/PROGRAMS.md).
 
-There is also a demo agent. It needs no account and follows a script, so you can try everything first. Write to it `draw a logo`, `run npm test`, `helpers`, `write notes.md: hello` or `open http://localhost:3000`.
-
 ## Build it yourself
 
 You need [Node.js](https://nodejs.org) 22 or newer, [Rust](https://rustup.rs) 1.92 or newer, and Git. For pull requests you also need [GitHub's `gh`](https://cli.github.com), signed in.

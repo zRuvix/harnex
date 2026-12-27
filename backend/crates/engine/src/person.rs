@@ -156,7 +156,7 @@ impl Room {
         let moves = edit.get("app").is_some_and(|app| *app != before.app.as_str());
         if moves {
             let app = edit["app"].as_str().unwrap_or_default();
-            if app != harnex_agents::DEMO && self.engine.known(app).is_err() {
+            if !harnex_agents::is_demo(app) && self.engine.known(app).is_err() {
                 return no("Harnex does not know that program");
             }
             // The other program knows nothing of what was said, and calls its models something else.

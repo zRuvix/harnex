@@ -1,7 +1,7 @@
 //! From what the person set to how a program is started.
 
 use crate::{
-    DEMO, Error, Result, harness,
+    Error, Result, harness, is_demo,
     catalog::{Harness, Helpers, How, Kind, Start},
     provider::{Format, Provider},
 };
@@ -93,7 +93,7 @@ const KEY: &str = "HARNEX_PROVIDER_KEY";
 
 /// How to start one of them. `tools` is where Harnex keeps what it had to fetch.
 pub async fn launch(id: &str, setup: &Setup, provider: Option<&Provider>, tools: &Path) -> Result<Launch> {
-    if id == DEMO {
+    if is_demo(id) {
         let mut launch = Launch::new(crate::catalog::itself()?);
         launch.word("demo-agent");
         launch.tells_helpers = true;

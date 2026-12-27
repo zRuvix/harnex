@@ -2,7 +2,7 @@
 //! and a look at whether one of them works.
 
 use crate::{Engine, Error, Result, no};
-use harnex_agents::{Account, DEMO, Door, Format, HARNESSES, Harness, Helpers, Incoming, Kind, Knob, Launch, Link, Opened, Opt, PRESETS, Provider, Setup};
+use harnex_agents::{Account, Door, Format, HARNESSES, Harness, Helpers, Incoming, Kind, Knob, Launch, Link, Opened, Opt, PRESETS, Provider, Setup};
 use harnex_agent::Endpoint;
 use harnex_core::{Mood, Rights, now};
 use serde::{Deserialize, Serialize};
@@ -169,13 +169,13 @@ impl Engine {
 
     /// Whether Harnex starts the helpers of this one.
     pub(crate) fn gives_helpers(&self, app: &str) -> bool {
-        (app == DEMO || harnex_agents::harness(app).is_some_and(|known| known.helpers == Helpers::Given)) && self.setup(app).helpers
+        (harnex_agents::is_demo(app) || harnex_agents::harness(app).is_some_and(|known| known.helpers == Helpers::Given)) && self.setup(app).helpers
     }
 
     /// How an agent is started: as it is set for its program, and then as it is set for itself.
     pub(crate) async fn launch(&self, app: &str, options: &BTreeMap<String, String>) -> Result<Launch> {
         let mut setup = self.setup(app);
-        if app != DEMO {
+        if !harnex_agents::is_demo(app) {
             self.known(app)?;
             if setup.off {
                 return no(format!("{} is turned off. Turn it on in Settings", self.name_of(app)));
@@ -193,7 +193,7 @@ impl Engine {
     /// Starts a program for a chat that the person is about to begin. It is not needed for anything,
     /// so nobody hears about it when that does not work.
     pub async fn warm(self: &Arc<Self>, app: &str) -> Result<()> {
-        if app == DEMO {
+        if harnex_agents::is_demo(app) {
             return Ok(());
         }
         let launch = self.launch(app, &BTreeMap::new()).await?;
