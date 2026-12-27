@@ -83,7 +83,8 @@ impl Browser {
         }
         let mut child = command.arg("about:blank").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|why| Error::Start(why.to_string()))?;
         let mut address = None;
-        for _ in 0..200 {
+        // The first start on a slow computer takes long.
+        for _ in 0..600 {
             if let Ok(text) = std::fs::read_to_string(&port_file)
                 && let Some((port, path)) = text.trim().split_once('\n') {
                     address = Some(format!("ws://127.0.0.1:{port}{path}"));
