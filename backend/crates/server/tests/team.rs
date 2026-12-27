@@ -44,7 +44,10 @@ impl Desk {
         stream.write_all(format!("{head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes()).await.unwrap();
         stream.write_all(body).await.unwrap();
         let mut answer = vec![];
-        stream.read_to_end(&mut answer).await.unwrap();
+        // Where nobody reads what came with the question, the system may cut the line behind the answer.
+        if let Err(why) = stream.read_to_end(&mut answer).await {
+            assert!(why.kind() == std::io::ErrorKind::ConnectionReset && !answer.is_empty(), "{head}: {why}");
+        }
         let at = answer.windows(4).position(|four| four == b"\r\n\r\n").unwrap();
         let head = String::from_utf8_lossy(&answer[..at]).into_owned();
         (head[9..12].parse().unwrap(), head, answer[at + 4..].to_vec())
@@ -57,8 +60,8 @@ impl Desk {
     }
 
     async fn call(&self, method: &str, path: &str, body: Value) -> Value {
-        // Nobody reads what comes with these, and Windows then cuts the connection before the answer is there.
-        let body = if matches!(method, "GET" | "DELETE") { String::new() } else { body.to_string() };
+        // Nobody reads what comes with these, and then the answer itself can be lost. The same goes for an empty one.
+        let body = if matches!(method, "GET" | "DELETE") || body == json!({}) { String::new() } else { body.to_string() };
         let (_, answer) = self.ask(method, path, body.as_bytes()).await;
         serde_json::from_slice(&answer).unwrap_or(Value::Null)
     }
@@ -391,7 +394,7 @@ async fn one_program_can_have_several_accounts() {
 
     // The same name twice, an account nobody made, and one that is in use are all a no.
     assert_eq!(desk.ask("POST", "/api/harnesses/claude/account", br#"{"name":"business"}"#).await.0 / 100, 4);
-    assert_eq!(desk.ask("POST", "/api/harnesses/claude-nobody/look", b"{}").await.0 / 100, 4);
+    assert_eq!(desk.ask("POST", "/api/harnesses/claude-nobody/look", b"").await.0 / 100, 4);
     assert_eq!(desk.ask("POST", "/api/harnesses/gemini/account", br#"{"name":"Second"}"#).await.0 / 100, 4);
     assert_eq!(desk.ask("DELETE", &format!("/api/harnesses/{id}"), b"").await.0 / 100, 4);
     assert_eq!(desk.ask("DELETE", "/api/harnesses/claude", b"").await.0 / 100, 4);
@@ -400,7 +403,7 @@ async fn one_program_can_have_several_accounts() {
     assert!(!home.exists());
 
     // Only the one that was asked for is updated.
-    assert_eq!(desk.ask("POST", "/api/harnesses/claude/update", b"{}").await.0, 200);
+    assert_eq!(desk.ask("POST", "/api/harnesses/claude/update", b"").await.0, 200);
     assert!(desk.folder.path().join("updated").exists());
     desk.running.end().await;
 }
