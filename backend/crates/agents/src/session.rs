@@ -194,6 +194,20 @@ impl Link {
         Ok(Self { peer, child: child.into(), translator, can: can["agentCapabilities"].clone(), version, ways: can["authMethods"].clone(), launch: launch.clone(), main, quiet })
     }
 
+    pub fn is_gone(&self) -> bool {
+        self.peer.is_gone()
+    }
+
+    /// Whether this one, started for nobody yet, is what `launch` would start. What is chosen in a
+    /// conversation is set when that is opened, so it makes no difference here.
+    pub fn suits(&mut self, launch: &Launch) -> bool {
+        let suits = !self.is_gone() && self.launch == Launch { options: self.launch.options.clone(), ..launch.clone() };
+        if suits {
+            self.launch.options.clone_from(&launch.options);
+        }
+        suits
+    }
+
     pub fn sees_pictures(&self) -> bool {
         self.can["promptCapabilities"]["image"] == true
     }
@@ -350,7 +364,7 @@ impl Link {
 /// Starts the program with its input and output in our hands.
 pub(crate) fn spawn(launch: &Launch, cwd: &Path) -> Result<Child> {
     let mut command = Command::new(&launch.program);
-    command.args(&launch.args).envs(launch.env.iter().map(|(name, value)| (name, value))).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    command.args(&launch.args).env("PATH", crate::path::now()).envs(launch.env.iter().map(|(name, value)| (name, value))).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     // Its own group, so that what it started ends with it.
     #[cfg(unix)]
     command.process_group(0);
@@ -572,7 +586,7 @@ fn picture(content: &Value) -> Option<Picture> {
 /// `mcp__harnex__team`, `harnex_team`, `harnex: team` and `team (harnex MCP Server)` are the same tool.
 fn own_tool(title: &str) -> Option<String> {
     let title = title.trim();
-    let rest = ["mcp__harnex__", "mcp.harnex.", "harnex__", "harnex_", "harnex-", "harnex: ", "harnex/", "harnex."].iter().find_map(|start| title.strip_prefix(start)).or_else(|| title.split_once(" (harnex").map(|(name, _)| name))?;
+    let rest = ["mcp__harnex__", "mcp.harnex.", "harnex__", "harnex_", "harnex-", "harnex: ", "harnex/", "harnex."].iter().find_map(|start| title.strip_prefix(start)).or_else(|| title.split_once(" (harnex").map(|(name, _)| name).filter(|name| name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')))?;
     let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
     (!name.is_empty()).then_some(name)
 }

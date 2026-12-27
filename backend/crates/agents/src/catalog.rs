@@ -36,15 +36,20 @@ pub struct Harness {
     pub(crate) asks: Asks,
     /// Its own words for getting a newer version. Without them npm does it, if it is from there.
     pub(crate) update: &'static [&'static str],
+    /// Its own words for looking whether there is one, when it answers with `latestVersion` as JSON.
+    pub(crate) newest: &'static [&'static str],
 }
 
-/// How a program is asked who is signed in.
+/// How a program is asked who is signed in, and how much of the plan is used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Asks {
     /// There is no way to ask. Harnex sees it when it starts.
     Nothing,
     Claude,
     Codex,
+    Grok,
+    /// It only says how much is used, and not who is signed in.
+    Antigravity,
 }
 
 #[derive(Debug)]
@@ -53,6 +58,8 @@ pub(crate) enum Start {
     Itself(&'static [&'static str]),
     /// A small translator from npm. `program_in` is the variable that tells it which program to use.
     Adapter { package: &'static str, version: &'static str, entry: &'static str, program_in: &'static str },
+    /// Harnex itself, with another word.
+    Own,
     /// Pi speaks a language of its own. `pi.rs` translates.
     Pi,
 }
@@ -85,6 +92,8 @@ pub struct Knob {
 pub enum Kind {
     Switch,
     Text,
+    /// One of the models it has.
+    Model,
     Pick(&'static [(&'static str, &'static str)]),
 }
 
@@ -93,6 +102,8 @@ pub enum Kind {
 pub(crate) enum How {
     /// A variable. A switch that is on sets it to 1.
     Env(&'static str),
+    /// Harnex passes it on in its own way.
+    Own,
     /// Words behind the program's name. A switch that is on adds them, a text follows them.
     Flag(&'static str),
     /// A place in the settings that are handed over as JSON, with dots between the parts.
@@ -105,6 +116,9 @@ const fn env(id: &'static str, name: &'static str, about: &'static str, kind: Ki
 const fn flag(id: &'static str, name: &'static str, about: &'static str, kind: Kind, how: &'static str) -> Knob {
     Knob { id, name, about, kind, how: How::Flag(how) }
 }
+const fn own(id: &'static str, name: &'static str, about: &'static str, kind: Kind) -> Knob {
+    Knob { id, name, about, kind, how: How::Own }
+}
 const fn config(id: &'static str, name: &'static str, about: &'static str, kind: Kind, how: &'static str) -> Knob {
     Knob { id, name, about, kind, how: How::Config(how) }
 }
@@ -113,11 +127,21 @@ use Format::{Anthropic, Chat, Google, Responses};
 
 const NONE: Harness = Harness {
     id: "", name: "", icon: "cpu", programs: &[], start: Start::Itself(&["acp"]),
-    install: "", install_windows: None, sign_in: "", docs: "", draws: false, takes: &[], helpers: Helpers::Tool, quiet_ways: &[], key: None, knobs: &[], home: None, asks: Asks::Nothing, update: &[],
+    install: "", install_windows: None, sign_in: "", docs: "", draws: false, takes: &[], helpers: Helpers::Tool, quiet_ways: &[], key: None, knobs: &[], home: None, asks: Asks::Nothing, update: &[], newest: &[],
 };
 
 /// The adapters' versions are fixed, so that an update of theirs cannot change what Harnex starts.
 pub const HARNESSES: &[Harness] = &[
+    Harness {
+        id: OWN, name: "HarneX Agent", icon: "harnex", start: Start::Own, docs: "https://github.com/zRuvix/Harnex#harnex-agent", takes: &[Google, Chat, Anthropic, Responses], helpers: Helpers::Told,
+        knobs: &[
+            own("helperModel", "Model for its helpers", "A quick one saves time and money. Without one they use the same.", Kind::Model),
+            own("fallback", "Model when the first fails", "It goes on with this one when the other cannot be reached.", Kind::Model),
+            own("unchecked", "Never look over its work again", "It otherwise runs a check when it changed code and tried nothing.", Kind::Switch),
+            own("projectMcp", "Tools a project brings along", "The servers in its .mcp.json. You are asked about each.", Kind::Switch),
+        ],
+        ..NONE
+    },
     Harness {
         id: "claude", name: "Claude Code", icon: "claude", programs: &["claude"],
         start: Start::Adapter { package: "@agentclientprotocol/claude-agent-acp", version: "0.119.2", entry: "dist/index.js", program_in: "CLAUDE_CODE_EXECUTABLE" },
@@ -145,7 +169,7 @@ pub const HARNESSES: &[Harness] = &[
     },
     Harness {
         id: "antigravity", name: "Antigravity", icon: "antigravity", programs: &["agy"], start: Start::Itself(&["acp", "--process-per-session"]),
-        install: "curl -fsSL https://antigravity.google/cli/install.sh | bash", install_windows: Some("powershell -c \"irm https://antigravity.google/cli/install.ps1 | iex\""), sign_in: "agy login", docs: "https://antigravity.google/docs/cli/reference/",
+        install: "curl -fsSL https://antigravity.google/cli/install.sh | bash", install_windows: Some("powershell -c \"irm https://antigravity.google/cli/install.ps1 | iex\""), sign_in: "agy login", docs: "https://antigravity.google/docs/cli/reference/", asks: Asks::Antigravity,
         key: Some("GEMINI_API_KEY"), quiet_ways: &[("gemini-api-key", "GEMINI_API_KEY")],
         knobs: &[
             flag("sandbox", "Commands in a sandbox", "They then cannot reach what is outside of the project.", Kind::Switch, "--sandbox"),
@@ -157,7 +181,7 @@ pub const HARNESSES: &[Harness] = &[
     Harness {
         id: "grok", name: "Grok Build", icon: "grok", programs: &["grok"], start: Start::Itself(&["agent", "stdio"]),
         install: "curl -fsSL https://x.ai/cli/unified/install.sh | bash", install_windows: Some("powershell -c \"irm https://x.ai/cli/unified/install.ps1 | iex\""), sign_in: "grok login", docs: "https://docs.x.ai/build/overview",
-        home: Some("GROK_HOME"), update: &["update"],
+        home: Some("GROK_HOME"), asks: Asks::Grok, update: &["update"], newest: &["update", "--check", "--json"],
         takes: &[Chat, Responses], key: Some("XAI_API_KEY"), quiet_ways: &[("cached_token", ""), ("xai.api_key", "XAI_API_KEY")],
         knobs: &[
             env("fetch", "Reading pages", "Its own way to read pages. The browser in Harnex works without it.", Kind::Pick(&[("1", "On"), ("0", "Off")]), "GROK_WEB_FETCH"),
@@ -275,6 +299,9 @@ pub const HARNESSES: &[Harness] = &[
     },
 ];
 
+/// HarneX Agent, which is a part of Harnex and needs nothing but a model.
+pub const OWN: &str = "hx";
+
 /// The one that is always there. It follows a script and needs no account.
 pub const DEMO: &str = "demo";
 
@@ -290,6 +317,8 @@ pub struct App {
     /// How to get it, or what is still missing.
     pub hint: String,
     pub draws: bool,
+    /// The person turned it off.
+    pub off: bool,
 }
 
 /// The program behind an id. More accounts of one program have its name, a dash, and something of
@@ -302,11 +331,18 @@ pub fn harness(id: &str) -> Option<&'static Harness> {
 impl Harness {
     /// Where it is on this computer. `own` is a place the person named, which goes first.
     pub fn find(&self, own: &str) -> Option<PathBuf> {
+        if self.is_own() {
+            return itself().ok();
+        }
         let own = own.trim();
         if !own.is_empty() {
-            return which::which(own).ok();
+            return crate::find(own);
         }
-        self.programs.iter().find_map(|program| which::which(program).ok())
+        self.programs.iter().find_map(|program| crate::find(program))
+    }
+
+    pub fn is_own(&self) -> bool {
+        matches!(self.start, Start::Own)
     }
 
     /// What it is called on npm, when it comes from there.
@@ -330,17 +366,22 @@ impl Harness {
 
     fn app(&self, own: &str) -> App {
         let there = self.find(own).is_some();
-        let here = there && (!self.needs_node() || which::which("node").is_ok());
+        let here = there && (!self.needs_node() || crate::find("node").is_some());
         let hint = if here { "On this computer".into() } else if there { "Needs Node.js for its adapter".into() } else { self.how_to_get().into() };
-        App { id: self.id.into(), name: self.name.into(), icon: self.icon, here, hint, draws: self.draws }
+        App { id: self.id.into(), name: self.name.into(), icon: self.icon, here, hint, draws: self.draws, off: false }
     }
+}
+
+/// Harnex. The tests name the program, because they are another one themselves.
+pub(crate) fn itself() -> std::io::Result<PathBuf> {
+    std::env::var_os("HARNEX_DEMO_AGENT").map(PathBuf::from).filter(|path| path.exists() || path.with_extension("exe").exists()).map_or_else(std::env::current_exe, Ok)
 }
 
 /// Everything Harnex could connect, those that are on this computer first. `own` knows the places
 /// the person named.
 pub fn apps(own: impl Fn(&str) -> String) -> Vec<App> {
     let mut apps: Vec<App> = HARNESSES.iter().map(|harness| harness.app(&own(harness.id))).collect();
-    apps.push(App { id: DEMO.into(), name: "Demo agent".into(), icon: "cpu", here: true, hint: "Follows a script, needs no account".into(), draws: true });
+    apps.push(App { id: DEMO.into(), name: "Demo agent".into(), icon: "cpu", here: true, hint: "Follows a script, needs no account".into(), draws: true, off: false });
     apps.sort_by_key(|app| !app.here);
     apps
 }
@@ -369,7 +410,8 @@ mod tests {
         let mut ids = std::collections::HashSet::new();
         for harness in HARNESSES {
             assert!(ids.insert(harness.id), "{} is there twice", harness.id);
-            assert!(!harness.programs.is_empty() && !harness.install.is_empty() && !harness.sign_in.is_empty() && harness.docs.starts_with("https://"), "{}", harness.id);
+            assert!(harness.is_own() || !harness.programs.is_empty() && !harness.install.is_empty() && !harness.sign_in.is_empty(), "{}", harness.id);
+            assert!(harness.docs.starts_with("https://"), "{}", harness.id);
             // A dash begins the part that tells accounts apart.
             assert!(!harness.id.contains('-'));
             // `cmd` is Windows' own.

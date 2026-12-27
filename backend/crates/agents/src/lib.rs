@@ -10,15 +10,18 @@ mod catalog;
 pub mod demo;
 mod launch;
 mod look;
+mod path;
 pub mod local_http;
 mod peer;
 mod pi;
 mod provider;
 mod session;
 
-pub use catalog::{App, DEMO, HARNESSES, Harness, Helpers, Kind, Knob, apps, draws, harness, name_of};
+pub use catalog::{App, DEMO, HARNESSES, Harness, Helpers, Kind, Knob, OWN, apps, draws, harness, name_of};
 pub use launch::{Launch, Setup, launch, prepare, split};
-pub use look::{Account, account, latest, update, version};
+pub use look::{Account, Limit, account, latest, limits, update, version};
+pub use path::find;
+pub use peer::{Call, Peer};
 pub use provider::{Door, Format, PRESETS, Preset, Provider};
 pub use session::{Block, Helper, Incoming, Link, McpAccess, Opened, Opt, Pick, Picture, Tool, ToolState, Turn};
 

@@ -17,7 +17,7 @@ use tokio::{
 
 /// Something the other side wants.
 #[derive(Debug)]
-pub(crate) struct Call {
+pub struct Call {
     pub method: String,
     pub params: Value,
     /// `None` for a message that wants no answer.
@@ -25,11 +25,12 @@ pub(crate) struct Call {
 }
 
 /// The last things a program complained about.
-pub(crate) type LastWords = Arc<Mutex<VecDeque<String>>>;
+pub type LastWords = Arc<Mutex<VecDeque<String>>>;
 type Waiting = Arc<Mutex<Option<HashMap<u64, oneshot::Sender<Result<Value>>>>>>;
 
+/// One end of such a talk.
 #[derive(Clone)]
-pub(crate) struct Peer {
+pub struct Peer {
     out: mpsc::UnboundedSender<Value>,
     waiting: Waiting,
     next: Arc<AtomicU64>,
@@ -49,7 +50,12 @@ impl Peer {
         tokio::spawn(async move {
             while let Some(message) = to_write.recv().await {
                 let mut line = message.to_string();
-                tracing::trace!(target: "agent", "> {line}");
+                if line.contains("\"harnexAgent\"") {
+                    // There are keys in there, and a log is read by many.
+                    tracing::trace!(target: "agent", "> (what HarneX Agent is set to)");
+                } else {
+                    tracing::trace!(target: "agent", "> {line}");
+                }
                 line.push('\n');
                 if output.write_all(line.as_bytes()).await.is_err() || output.flush().await.is_err() {
                     break;
@@ -86,6 +92,10 @@ impl Peer {
             hear(&me, None);
         });
         peer
+    }
+
+    pub fn is_gone(&self) -> bool {
+        self.waiting.lock().unwrap().is_none()
     }
 
     pub async fn ask(&self, method: &str, params: Value) -> Result<Value> {

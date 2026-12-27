@@ -30,16 +30,18 @@ pub struct Setup {
     pub helpers: bool,
     /// Whether it uses the provider everybody shares, when it can.
     pub shared: bool,
+    /// The person does not want it used. Nothing starts it until that changes.
+    pub off: bool,
 }
 
 impl Default for Setup {
     fn default() -> Self {
-        Self { program: String::new(), args: String::new(), env: BTreeMap::new(), knobs: BTreeMap::new(), options: BTreeMap::new(), helpers: true, shared: true }
+        Self { program: String::new(), args: String::new(), env: BTreeMap::new(), knobs: BTreeMap::new(), options: BTreeMap::new(), helpers: true, shared: true, off: false }
     }
 }
 
 /// How a program is started, and what has to be known to talk to it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Launch {
     pub program: PathBuf,
     pub args: Vec<OsString>,
@@ -55,11 +57,18 @@ pub struct Launch {
     pub options: BTreeMap<String, String>,
     /// It could not be told to do without helpers in any other way.
     pub ask_for_no_helpers: bool,
+    /// It is told its folder with each conversation, so it can be started before there is one.
+    pub anywhere: bool,
 }
 
 impl Launch {
     fn new(program: PathBuf) -> Self {
-        Self { program, args: vec![], env: vec![], pi: false, meta: Value::Null, tells_helpers: false, quiet_ways: vec![], options: BTreeMap::new(), ask_for_no_helpers: false }
+        Self { program, args: vec![], env: vec![], pi: false, meta: Value::Null, tells_helpers: false, quiet_ways: vec![], options: BTreeMap::new(), ask_for_no_helpers: false, anywhere: false }
+    }
+
+    /// Says something along with every conversation, over the program's own input.
+    pub fn say_along(&mut self, name: &str, what: Value) {
+        self.meta[name] = what;
     }
 
     fn word(&mut self, word: impl Into<OsString>) -> &mut Self {
@@ -85,9 +94,7 @@ const KEY: &str = "HARNEX_PROVIDER_KEY";
 /// How to start one of them. `tools` is where Harnex keeps what it had to fetch.
 pub async fn launch(id: &str, setup: &Setup, provider: Option<&Provider>, tools: &Path) -> Result<Launch> {
     if id == DEMO {
-        // The tests name the program, because they are another one themselves.
-        let named = std::env::var_os("HARNEX_DEMO_AGENT").map(PathBuf::from).filter(|path| path.exists() || path.with_extension("exe").exists());
-        let mut launch = Launch::new(named.map_or_else(std::env::current_exe, Ok)?);
+        let mut launch = Launch::new(crate::catalog::itself()?);
         launch.word("demo-agent");
         launch.tells_helpers = true;
         launch.options.clone_from(&setup.options);
@@ -101,15 +108,26 @@ pub async fn launch(id: &str, setup: &Setup, provider: Option<&Provider>, tools:
             launch.args.extend(words.iter().map(Into::into));
             launch
         }
+        Start::Own => {
+            // What it is set to comes along with each conversation.
+            let mut launch = Launch::new(program);
+            launch.word("agent");
+            launch.anywhere = true;
+            launch.tells_helpers = true;
+            launch.options.clone_from(&setup.options);
+            launch.env.extend(setup.env.clone());
+            return Ok(launch);
+        }
         Start::Pi => {
             let mut launch = Launch::new(program);
             launch.pi = true;
             launch
         }
         Start::Adapter { package, version, entry, program_in } => {
-            let node = which::which("node").map_err(|_| Error::Missing("Node.js".into()))?;
+            let node = crate::find("node").ok_or_else(|| Error::Missing("Node.js".into()))?;
             let folder = adapter(tools, package, version).await?;
             let mut launch = Launch::new(node);
+            launch.anywhere = true;
             launch.word(folder.join("node_modules").join(package).join(entry)).set(program_in, program.to_string_lossy());
             launch
         }
@@ -137,12 +155,12 @@ async fn adapter(tools: &Path, package: &str, version: &str) -> Result<PathBuf> 
     if folder.join("ready").exists() {
         return Ok(folder);
     }
-    let npm = which::which("npm").map_err(|_| Error::Missing("npm, which comes with Node.js,".into()))?;
+    let npm = crate::find("npm").ok_or_else(|| Error::Missing("npm, which comes with Node.js,".into()))?;
     std::fs::create_dir_all(&folder)?;
     std::fs::write(folder.join("package.json"), "{ \"private\": true }\n")?;
     let mut command = tokio::process::Command::new(npm);
     // The programs themselves are here already, so the copies that adapters bring along are left out.
-    command.args(["install", "--omit=optional", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"]).arg(format!("{package}@{version}")).current_dir(&folder).stdin(std::process::Stdio::null()).kill_on_drop(true);
+    command.args(["install", "--omit=optional", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"]).arg(format!("{package}@{version}")).env("PATH", crate::path::now()).current_dir(&folder).stdin(std::process::Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]
     command.creation_flags(0x0800_0000);
     let done = tokio::time::timeout(Duration::from_secs(240), command.output()).await.map_err(|_| Error::Slow)??;
@@ -177,6 +195,7 @@ fn fill(known: &Harness, setup: &Setup, provider: Option<&Provider>, launch: &mu
         let Some(value) = setup.knobs.get(knob.id).map(|value| value.trim()).filter(|value| !value.is_empty()) else { continue };
         let on = value == "true";
         match (knob.how, knob.kind) {
+            (How::Own, _) => {}
             (How::Env(name), Kind::Switch) => if on { launch.set(name, "1"); },
             (How::Env(name), _) => { launch.set(name, value); }
             (How::Flag(name), Kind::Switch) => if on { launch.word(name); },

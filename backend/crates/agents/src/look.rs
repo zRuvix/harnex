@@ -22,7 +22,7 @@ type Env = BTreeMap<String, String>;
 
 fn command(program: &Path, env: &Env) -> Command {
     let mut command = Command::new(program);
-    command.envs(env).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command.env("PATH", crate::path::now()).envs(env).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     command.creation_flags(0x0800_0000);
     command
@@ -54,14 +54,189 @@ pub async fn version(program: &Path, env: &Env) -> String {
 /// Who is signed in. `None` when this program has no way to say so.
 pub async fn account(known: &Harness, program: &Path, env: &Env) -> Option<Account> {
     match known.asks {
-        Asks::Nothing => None,
+        Asks::Nothing | Asks::Antigravity => None,
         Asks::Claude => {
             // It ends with an error when nobody is signed in, and says so in the same words.
             let out = run(program, &["auth", "status"], env, 20).await.ok()?;
             claude(&serde_json::from_slice(&out.stdout).ok()?)
         }
-        Asks::Codex => tokio::time::timeout(Duration::from_secs(20), codex(program, env)).await.ok()?,
+        Asks::Codex => tokio::time::timeout(Duration::from_secs(20), codex(program, env, "account/read", json!({ "refreshToken": false }))).await.ok()?.as_ref().map(codex_account),
+        Asks::Grok => tokio::time::timeout(Duration::from_secs(25), grok(program, env, "authenticate", json!({ "methodId": "cached_token" }))).await.ok()?.and_then(|(ways, said)| grok_account(&ways, &said)),
     }
+}
+
+/// One of the windows a plan is measured in.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Limit {
+    pub name: String,
+    /// In percent.
+    pub used: f64,
+    /// When it starts again, in milliseconds.
+    pub resets: Option<i64>,
+    /// The same in the words of the program, when it only gives those.
+    pub when: String,
+}
+
+/// How much of the plan is used up. Empty when there is no plan, `None` when it cannot be asked.
+pub async fn limits(known: &Harness, program: &Path, env: &Env) -> Option<Vec<Limit>> {
+    match known.asks {
+        Asks::Nothing => None,
+        Asks::Claude => {
+            // It answers this itself. One that does not know the word would take it for a question
+            // and start to work, so it gets a model that does not exist and can only fail.
+            let words = ["-p", "/usage", "--model", "harnex-none", "--output-format", "json", "--no-session-persistence"];
+            let mut command = command(program, env);
+            command.args(words).current_dir(std::env::temp_dir()).kill_on_drop(true);
+            let out = tokio::time::timeout(Duration::from_secs(40), command.output()).await.ok()?.ok()?;
+            let said: Value = serde_json::from_slice(&out.stdout).ok()?;
+            (said["is_error"] == false).then(|| claude_limits(said["result"].as_str().unwrap_or_default()))
+        }
+        Asks::Codex => tokio::time::timeout(Duration::from_secs(25), codex(program, env, "account/rateLimits/read", Value::Null)).await.ok()?.as_ref().map(codex_limits),
+        Asks::Grok => tokio::time::timeout(Duration::from_secs(25), grok(program, env, "_x.ai/billing", json!({}))).await.ok()?.and_then(|(_, said)| grok_limits(&said)),
+        Asks::Antigravity => {
+            // Older ones take the word for a question to the model, or open a window to sign in.
+            if !at_least(&version(program, env).await, [1, 5, 22]) {
+                return None;
+            }
+            let mut env = env.clone();
+            env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into());
+            let mut command = command(program, &env);
+            command.args(["usage", "--output-format", "json"]).current_dir(std::env::temp_dir()).kill_on_drop(true);
+            let out = tokio::time::timeout(Duration::from_secs(40), command.output()).await.ok()?.ok()?;
+            String::from_utf8_lossy(&out.stdout).lines().find_map(|line| antigravity_limits(&serde_json::from_str(line).ok()?))
+        }
+    }
+}
+
+/// `Current week (all models): 16% used · day 4 of 7 · resets Dec 29, 4:30pm (Asia/Kolkata)`
+fn claude_limits(said: &str) -> Vec<Limit> {
+    said.lines().filter_map(|line| {
+        let (name, rest) = line.trim().strip_prefix("Current ")?.split_once(": ")?;
+        let used = rest.split_once("% used")?.0.trim().parse().ok()?;
+        let when = rest.split_once("resets ").map(|(_, when)| when.split(" (").next().unwrap_or(when).trim()).unwrap_or_default();
+        Some(Limit { name: match name { "session" => "5 hours".into(), "week (all models)" => "Week".into(), name => name.replacen("week (", "Week, ", 1).trim_end_matches(')').into() }, used, resets: None, when: when.into() })
+    }).collect()
+}
+
+fn codex_limits(said: &Value) -> Vec<Limit> {
+    let main = &said["rateLimits"];
+    // Some models are measured on their own.
+    let others = said["rateLimitsByLimitId"].as_object().into_iter().flatten().filter(|(id, _)| Some(id.as_str()) != main["limitId"].as_str()).map(|(id, one)| (one["limitName"].as_str().unwrap_or(id).to_string(), one));
+    std::iter::once((String::new(), main)).chain(others).flat_map(|(of, one)| {
+        ["primary", "secondary"].into_iter().filter_map(move |key| {
+            let window = &one[key];
+            let used = window["usedPercent"].as_f64()?;
+            let name = match window["windowDurationMins"].as_i64() {
+                Some(10_080) => "Week".into(),
+                Some(1440) => "Day".into(),
+                Some(minutes) if minutes >= 1440 => format!("{} days", minutes / 1440),
+                Some(minutes) if minutes >= 60 => format!("{} hours", minutes / 60),
+                Some(minutes) => format!("{minutes} minutes"),
+                None => "Plan".into(),
+            };
+            Some(Limit { name: if of.is_empty() { name } else { format!("{name}, {of}") }, used, resets: window["resetsAt"].as_i64().map(|at| at * 1000), when: String::new() })
+        })
+    }).collect()
+}
+
+fn at_least(version: &str, least: [u32; 3]) -> bool {
+    let mut parts = version.split(['.', '-', '+']).map(|part| part.parse().unwrap_or(0));
+    let here = [(); 3].map(|()| parts.next().unwrap_or(0));
+    here >= least
+}
+
+/// `2026-12-30T09:30:51.756+00:00` in milliseconds. Nothing for a time that stands for none.
+fn moment(text: &str) -> Option<i64> {
+    let (day, time) = text.split_once('T')?;
+    let mut day = day.split('-').map(|part| part.parse::<i64>().ok());
+    let (year, month, day) = (day.next()??, day.next()??, day.next()??);
+    let end = time.find(['Z', '+', '-']).unwrap_or(time.len());
+    let mut clock = time[..end].split(':').map(|part| part.parse::<f64>().ok());
+    let seconds = clock.next()?? * 3600.0 + clock.next()?? * 60.0 + clock.next().flatten().unwrap_or(0.0);
+    let zone = time[end..].split_once(':').and_then(|(hours, minutes)| Some((hours.get(1..)?.parse::<i64>().ok()? * 60 + minutes.parse::<i64>().ok()?) * if hours.starts_with('-') { -1 } else { 1 })).unwrap_or(0);
+    // Days since 1970, with a year that begins in March so that the odd day comes last.
+    let (y, m) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
+    let days = y * 365 + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) + (m * 153 + 2) / 5 + day - 1 - 719_468;
+    let at = (days * 86_400 - zone * 60) * 1000 + (seconds * 1000.0) as i64;
+    (at > 0).then_some(at)
+}
+
+/// Asks Grok in the language it speaks with every app. It signs in with what it has itself, and no
+/// conversation begins. Gives back the ways in it offers, and its answer.
+async fn grok(program: &Path, env: &Env, what: &str, how: Value) -> Option<(Vec<String>, Value)> {
+    let mut child = command(program, env).args(["agent", "stdio"]).current_dir(std::env::temp_dir()).stdin(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().ok()?;
+    let mut to = child.stdin.take()?;
+    let mut lines = BufReader::new(child.stdout.take()?).lines();
+    let hello = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": 1, "clientCapabilities": {}, "clientInfo": { "name": "harnex", "version": env!("CARGO_PKG_VERSION") } } });
+    to.write_all(format!("{hello}\n").as_bytes()).await.ok()?;
+    let mut ways = vec![];
+    while let Some(line) = lines.next_line().await.ok()? {
+        let Ok(said) = serde_json::from_str::<Value>(&line) else { continue };
+        if said["id"] == 1 {
+            ways = said["result"]["authMethods"].as_array()?.iter().filter_map(|way| Some(way["id"].as_str()?.to_string())).collect();
+            // Without a sign-in of its own it would open a window for one.
+            if !ways.iter().any(|way| way == "cached_token") {
+                return Some((ways, Value::Null));
+            }
+            let next = json!({ "jsonrpc": "2.0", "id": 2, "method": what, "params": how });
+            to.write_all(format!("{next}\n").as_bytes()).await.ok()?;
+        } else if said["id"] == 2 {
+            return Some((ways, said.get("result")?.clone()));
+        }
+    }
+    None
+}
+
+fn grok_account(ways: &[String], said: &Value) -> Option<Account> {
+    let text = |key: &str| said["_meta"][key].as_str().unwrap_or_default().to_string();
+    match said {
+        // With a key it works as well, and has nobody to name.
+        Value::Null if ways.iter().any(|way| way == "xai.api_key") => None,
+        Value::Null => Some(Account::default()),
+        _ => Some(Account { signed_in: true, who: text("email"), plan: text("subscription_tier") }),
+    }
+}
+
+fn grok_limits(said: &Value) -> Option<Vec<Limit>> {
+    let all = said.get("config").unwrap_or(said);
+    let money = |key: &str| all[key]["val"].as_f64().or_else(|| all[key]["val"].as_str()?.parse().ok());
+    let period = &all["currentPeriod"];
+    let resets = period["end"].as_str().or(all["billingPeriodEnd"].as_str()).and_then(moment);
+    let weekly = period["type"] == "USAGE_PERIOD_TYPE_WEEKLY";
+    let tier = said["subscription_tier"].as_str().or(all["subscriptionTier"].as_str()).unwrap_or_default();
+    let limit = |name: &str, used: f64| Some(vec![Limit { name: name.into(), used: used.clamp(0.0, 100.0), resets, when: String::new() }]);
+    if let Some(used) = all["creditUsagePercent"].as_f64() {
+        return limit(if weekly { "Week" } else { "Month" }, used);
+    }
+    if let (Some(most @ 0.01..), Some(used)) = (money("monthlyLimit"), money("used")) {
+        return limit("Month", used / most * 100.0);
+    }
+    // It leaves out what is nothing. Without a plan, or when something was spent, that would be a guess.
+    let spent = ["used", "onDemandUsed"].into_iter().any(|key| money(key).is_some_and(|used| used > 0.0));
+    if weekly && !spent && !tier.is_empty() && !tier.eq_ignore_ascii_case("free") { limit("Week", 0.0) } else { Some(vec![]) }
+}
+
+/// `{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini","buckets":[…]}]}}}`
+fn antigravity_limits(said: &Value) -> Option<Vec<Limit>> {
+    if said["status"] != "SUCCESS" || said["command"]["name"] != "usage" {
+        return None;
+    }
+    let groups = said["command"]["data"]["groups"].as_array()?;
+    let mut all: Vec<Limit> = groups.iter().flat_map(|group| {
+        // Whose limit it is only matters when there are more of them.
+        let of = group["name"].as_str().filter(|_| groups.len() > 1).unwrap_or_default().trim_end_matches(" Models");
+        group["buckets"].as_array().into_iter().flatten().filter(|bucket| bucket["disabled"] != true).filter_map(move |bucket| {
+            let left = bucket["remaining_fraction"].as_f64()?;
+            let name = match bucket["window"].as_str().unwrap_or_default() {
+                "5h" => "5 hours",
+                "weekly" => "Week",
+                _ => bucket["name"].as_str().unwrap_or("Plan"),
+            };
+            Some(Limit { name: if of.is_empty() { name.into() } else { format!("{name}, {of}") }, used: ((1.0 - left) * 100.0).clamp(0.0, 100.0), resets: bucket["reset_time"].as_str().and_then(moment), when: String::new() })
+        })
+    }).collect();
+    all.sort_by_key(|limit| !limit.name.starts_with("5 hours"));
+    Some(all)
 }
 
 fn claude(said: &Value) -> Option<Account> {
@@ -75,7 +250,7 @@ fn claude(said: &Value) -> Option<Account> {
 }
 
 /// Codex tells it to programs that ask in its own language.
-async fn codex(program: &Path, env: &Env) -> Option<Account> {
+async fn codex(program: &Path, env: &Env, what: &str, how: Value) -> Option<Value> {
     let mut child = command(program, env).arg("app-server").stdin(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().ok()?;
     let mut to = child.stdin.take()?;
     let mut lines = BufReader::new(child.stdout.take()?).lines();
@@ -84,11 +259,11 @@ async fn codex(program: &Path, env: &Env) -> Option<Account> {
     while let Some(line) = lines.next_line().await.ok()? {
         let Ok(said) = serde_json::from_str::<Value>(&line) else { continue };
         if said["id"] == 1 {
-            let next = [json!({ "method": "initialized" }), json!({ "id": 2, "method": "account/read", "params": { "refreshToken": false } })];
+            let next = [json!({ "method": "initialized" }), json!({ "id": 2, "method": what, "params": how })];
             to.write_all(format!("{}\n{}\n", next[0], next[1]).as_bytes()).await.ok()?;
         } else if said["id"] == 2 {
             let _ = child.kill().await;
-            return said.get("result").map(codex_account);
+            return said.get("result").cloned();
         }
     }
     None
@@ -113,9 +288,13 @@ fn title(word: &str) -> String {
     word.split(['_', '-']).map(|part| { let mut letters = part.chars(); letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect()) }).collect::<Vec<_>>().join(" ")
 }
 
-/// The newest one that can be had, for programs that are on npm.
-pub async fn latest(known: &Harness) -> Option<String> {
-    let npm = which::which("npm").ok()?;
+/// The newest one that can be had, when the program can look it up or is on npm.
+pub async fn latest(known: &Harness, program: &Path) -> Option<String> {
+    if !known.newest.is_empty() {
+        let out = run(program, known.newest, &Env::new(), 20).await.ok()?;
+        return version_in(serde_json::from_slice::<Value>(&out.stdout).ok()?["latestVersion"].as_str()?);
+    }
+    let npm = crate::find("npm")?;
     let out = run(&npm, &["view", known.package()?, "version"], &Env::new(), 20).await.ok()?;
     version_in(&String::from_utf8_lossy(&out.stdout)).filter(|_| out.status.success())
 }
@@ -126,7 +305,7 @@ pub async fn update(known: &'static Harness, program: &Path) -> Result<()> {
     let (program, words): (_, Vec<String>) = if !known.update.is_empty() {
         (program.to_path_buf(), known.update.iter().map(|word| (*word).into()).collect())
     } else if let Some(package) = known.package() {
-        let npm = which::which("npm").map_err(|_| Error::Missing("npm, which comes with Node.js,".into()))?;
+        let npm = crate::find("npm").ok_or_else(|| Error::Missing("npm, which comes with Node.js,".into()))?;
         let out = run(&npm, &["prefix", "-g"], &Env::new(), 20).await?;
         let prefix = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if prefix.is_empty() || !program.starts_with(&prefix) {
@@ -159,6 +338,47 @@ mod tests {
             assert_eq!(version_in(said).as_deref(), Some(version));
         }
         assert_eq!(version_in("error: something failed."), None);
+    }
+
+    #[test]
+    fn limits_are_read() {
+        let all = claude_limits("You are using your subscription\n\nCurrent session: 6% used · 36m of 5h · resets Dec 26, 7:20pm (Asia/Kolkata)\nCurrent week (all models): 16% used · day 4 of 7 · resets Dec 29, 4:30pm (Asia/Kolkata)\nCurrent week (Opus): 2.5% used\n\n  74%  Start fresh");
+        assert_eq!(all.iter().map(|one| (one.name.as_str(), one.used, one.when.as_str())).collect::<Vec<_>>(), [("5 hours", 6.0, "Dec 26, 7:20pm"), ("Week", 16.0, "Dec 29, 4:30pm"), ("Week, Opus", 2.5, "")]);
+        assert!(claude_limits("You are using an API key").is_empty());
+        let main = json!({ "limitId": "codex", "primary": { "usedPercent": 4, "windowDurationMins": 300, "resetsAt": 1798288341 }, "secondary": { "usedPercent": 1, "windowDurationMins": 10080, "resetsAt": null } });
+        let all = codex_limits(&json!({ "rateLimits": main, "rateLimitsByLimitId": { "codex": main, "fast": { "limitId": "fast", "limitName": "Fast", "primary": { "usedPercent": 90, "windowDurationMins": 1440 }, "secondary": null } } }));
+        assert_eq!(all.iter().map(|one| (one.name.as_str(), one.used, one.resets)).collect::<Vec<_>>(), [("5 hours", 4.0, Some(1_798_288_341_000)), ("Week", 1.0, None), ("Day, Fast", 90.0, None)]);
+    }
+
+    #[test]
+    fn grok_and_antigravity_are_read() {
+        assert_eq!(moment("2026-12-30T09:30:51.756+00:00"), Some(1_798_623_051_756));
+        assert_eq!(moment("2026-12-30T15:00:51.756+05:30"), Some(1_798_623_051_756));
+        assert_eq!((moment("2024-02-29T00:00:00Z"), moment("1970-01-01T00:00:00Z"), moment("soon")), (Some(1_709_164_800_000), None, None));
+        let mut said = json!({ "config": { "currentPeriod": { "type": "USAGE_PERIOD_TYPE_WEEKLY", "end": "2026-12-30T09:30:51.756+00:00" }, "prepaidBalance": { "val": 0 } }, "subscription_tier": "X Premium+" });
+        let read = |said: &Value| grok_limits(said).unwrap().into_iter().map(|one| (one.name, one.used)).collect::<Vec<_>>();
+        assert_eq!(read(&said), [("Week".to_string(), 0.0)]);
+        said["config"]["creditUsagePercent"] = json!(41.5);
+        assert_eq!(read(&said), [("Week".to_string(), 41.5)]);
+        assert!(read(&json!({ "config": { "currentPeriod": { "type": "USAGE_PERIOD_TYPE_WEEKLY" } }, "subscription_tier": "Free" })).is_empty());
+        assert!(read(&json!({ "config": { "currentPeriod": { "type": "USAGE_PERIOD_TYPE_WEEKLY" }, "onDemandUsed": { "val": "3" } }, "subscription_tier": "Pro" })).is_empty());
+        assert_eq!(read(&json!({ "config": { "monthlyLimit": { "val": "200" }, "used": { "val": 50 } } })), [("Month".to_string(), 25.0)]);
+        assert_eq!(grok_account(&["grok.com".into()], &Value::Null), Some(Account::default()));
+        assert_eq!(grok_account(&["xai.api_key".into()], &Value::Null), None);
+        assert_eq!(grok_account(&[], &json!({ "_meta": { "email": "a@b.c", "subscription_tier": "X Premium+" } })).unwrap().plan, "X Premium+");
+
+        // What 1.6.4 really said.
+        let one = antigravity_limits(&json!({ "status": "SUCCESS", "command": { "name": "usage", "data": { "groups": [{ "name": "Gemini Models", "buckets": [
+            { "id": "gemini-weekly", "name": "Weekly Limit Remaining", "window": "weekly", "remaining_fraction": 0.9986051917076111, "reset_time": "2027-01-02T12:31:26Z" },
+            { "id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 0.9944208264350891, "reset_time": "2026-12-26T17:31:26Z" }] }] } } })).unwrap();
+        assert_eq!(one.iter().map(|one| (one.name.as_str(), one.used < 1.0, one.resets.is_some())).collect::<Vec<_>>(), [("5 hours", true, true), ("Week", true, true)]);
+        let all = antigravity_limits(&json!({ "status": "SUCCESS", "command": { "name": "usage", "data": { "groups": [{ "name": "Other Models", "buckets": [] }, { "name": "Gemini Models", "buckets": [
+            { "id": "gemini-5h", "window": "5h", "remaining_fraction": 0.75, "reset_time": "2026-12-30T09:30:51.756Z" },
+            { "id": "gemini-weekly", "window": "weekly", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z" },
+            { "id": "gone", "window": "weekly", "remaining_fraction": 1, "disabled": true }] }] } } })).unwrap();
+        assert_eq!(all.iter().map(|one| (one.name.as_str(), one.used, one.resets)).collect::<Vec<_>>(), [("5 hours, Gemini", 25.0, Some(1_798_623_051_756)), ("Week, Gemini", 0.0, None)]);
+        assert!(antigravity_limits(&json!({ "status": "ERROR", "error": "no" })).is_none());
+        assert!(at_least("1.5.22", [1, 5, 22]) && at_least("1.10.0", [1, 5, 22]) && !at_least("1.5.9", [1, 5, 22]) && !at_least("", [1, 5, 22]));
     }
 
     #[test]

@@ -208,8 +208,16 @@ impl Demo {
         }
         if let Some(name) = after("give it to ").map(|rest| first(rest).split(' ').next().unwrap_or_default().to_string()) {
             let title = if lower.contains("draw") { "Look at the picture and say what you see".into() } else { format!("Your part of: {}", told.lines().find_map(|line| line.rsplit_once(": ").map(|(_, title)| title)).unwrap_or("this")) };
-            let shelf = self.tool(session, "files", json!({})).await;
-            let files: Vec<i64> = if lower.contains("draw") { shelf.split(':').next().and_then(|id| id.trim().parse().ok()).into_iter().collect() } else { vec![] };
+            let mut files: Vec<i64> = vec![];
+            // On a busy computer it takes a moment until the picture is on the shelf.
+            for _ in 0..if lower.contains("draw") { 100 } else { 0 } {
+                let shelf = self.tool(session, "files", json!({})).await;
+                files.extend(shelf.split(':').next().and_then(|id| id.trim().parse::<i64>().ok()));
+                if !files.is_empty() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
             return format!("I handed it on. {}", self.tool(session, "hand_over", json!({ "to": name, "title": title, "files": files, "note": "You have everything you need." })).await);
         }
         match pictures {
