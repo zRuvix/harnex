@@ -28,7 +28,6 @@ jobs:
           name: harnex-${{ matrix.os }}
           path: |
             desktop/target/release/bundle/**/*.exe
-            desktop/target/release/bundle/**/*.msi
             desktop/target/release/bundle/**/*.dmg
             desktop/target/release/bundle/**/*.deb
             desktop/target/release/bundle/**/*.rpm
