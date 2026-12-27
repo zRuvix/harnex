@@ -4,7 +4,7 @@
 
 [![Download](https://img.shields.io/github/v/release/zRuvix/harnex?label=download&color=f0461f)](https://github.com/zRuvix/harnex/releases/latest) [![Check](https://github.com/zRuvix/harnex/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/zRuvix/harnex/actions/workflows/check.yml) [![MIT license](https://img.shields.io/badge/license-MIT-363636)](LICENSE)
 
-![Four agents on the canvas, two of them connected](docs/media/canvas.png)
+![Four agents on the canvas, connected by wires](docs/media/canvas.png)
 
 Claude Code, Codex, Antigravity, OpenCode, Pi and 16 more, all in one app on your own computer.
 
@@ -14,7 +14,7 @@ There is also one of its own, HarneX Agent, which works with any model you give 
 
 **[Get Harnex for Windows, macOS or Linux](https://github.com/zRuvix/harnex/releases/latest)**. You also need [Git](https://git-scm.com). On Windows the installer needs no administrator.
 
-The files are not signed yet, so Windows may say that it protected your PC: press **More info** and **Run anyway**. Harnex was tried on Windows; macOS and Linux pass the same tests, but have not been used for long. [What is new](CHANGELOG.md).
+The files are not signed yet, so Windows may say that it protected your PC: press **More info** and **Run anyway**. Harnex was tried on Windows; the ones for macOS and Linux are built and tested by GitHub, but nobody has tried them by hand yet. [What is new](CHANGELOG.md).
 
 Closing the window leaves Harnex beside the clock: agents go on, and it is back at once when you press the icon. Out of sight it gives its memory back. A right click on the icon quits it, starts it with your computer, or makes closing really close it. On Linux it closes for real unless you choose otherwise there.
 

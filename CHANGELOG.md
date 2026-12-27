@@ -14,7 +14,7 @@ The first release. Run Claude Code, Codex, Antigravity, OpenCode, Pi and 16 more
 | Fedora | `Harnex-0.2.0-1.x86_64.rpm` |
 | Other Linux | `Harnex_0.2.0_amd64.AppImage` |
 
-You also need Git. Harnex was tried on Windows. The files for macOS and Linux are built and pass the same tests, but nobody has used them for long yet, so [say what you find](https://github.com/zRuvix/harnex/issues).
+You also need Git. Harnex was tried on Windows. The files for macOS and Linux are built and tested by GitHub, but nobody has tried them by hand yet, so [say what you find](https://github.com/zRuvix/harnex/issues).
 
 The files are not signed yet. Windows may say that it protected your PC: press **More info** and **Run anyway**. On macOS, allow it under **System Settings, Privacy & Security**. `SHA256SUMS.txt` has the checksums.
 
