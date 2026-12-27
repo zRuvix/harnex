@@ -7,6 +7,7 @@
 mod alerts;
 mod apps;
 mod browse;
+mod discord;
 mod endpoints;
 mod helpers;
 mod person;
@@ -21,6 +22,7 @@ mod term;
 mod tools;
 
 pub use alerts::Tell;
+pub use discord::{Here, Shows};
 /// HarneX Agent, as the program that Harnex starts again for it.
 pub use harnex_agent::run as own_agent;
 pub use apps::{Checked, Seen, Shown};
@@ -101,6 +103,10 @@ pub struct Engine {
     pub(crate) busy: tokio::sync::watch::Sender<usize>,
     /// Whether the person put the window away.
     pub(crate) away: tokio::sync::watch::Sender<bool>,
+    /// What the person lets Discord show.
+    discord: tokio::sync::watch::Sender<Shows>,
+    /// Where the person is in the app.
+    here: tokio::sync::watch::Sender<Here>,
     opening: tokio::sync::Mutex<()>,
     /// A program that is started already, for the chat the person is about to begin.
     pub(crate) spare: tokio::sync::Mutex<Option<apps::Spare>>,
@@ -130,7 +136,8 @@ pub struct Overview {
 impl Engine {
     pub fn new(config: Config) -> Result<Arc<Self>> {
         let store = Store::open(&config.data)?;
-        Ok(Arc::new(Self { store, config, rooms: Mutex::default(), events: broadcast::channel(4096).0, seq: AtomicU64::new(1), keys: Mutex::default(), browser: tokio::sync::Mutex::default(), busy: tokio::sync::watch::Sender::new(0), away: tokio::sync::watch::Sender::new(false), opening: tokio::sync::Mutex::default(), spare: tokio::sync::Mutex::default(), terms: Mutex::default(), ways: Mutex::default(), sends: Mutex::default() }))
+        let discord = tokio::sync::watch::Sender::new(store.setting("discord").ok().flatten().unwrap_or_default());
+        Ok(Arc::new(Self { store, config, rooms: Mutex::default(), events: broadcast::channel(4096).0, seq: AtomicU64::new(1), keys: Mutex::default(), browser: tokio::sync::Mutex::default(), busy: tokio::sync::watch::Sender::new(0), away: tokio::sync::watch::Sender::new(false), discord, here: tokio::sync::watch::Sender::default(), opening: tokio::sync::Mutex::default(), spare: tokio::sync::Mutex::default(), terms: Mutex::default(), ways: Mutex::default(), sends: Mutex::default() }))
     }
 
     /// While nobody looks, programs that have nothing to do end sooner. They go on where they were when they are needed.
