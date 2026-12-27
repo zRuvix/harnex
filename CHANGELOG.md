@@ -1,10 +1,10 @@
 # What is new
 
-## Next
+## 0.2.3
 
 - **Your mouse stays yours:** a page that takes the mouse for itself, like most games do, took the real one of your computer when an agent opened it. Now it gets one that only the page believes in.
 - **The model of a chat:** what you chose for one chat showed up as the model of every other chat with the same program. Each chat keeps its own now.
-- **Tabs:** an agent can have up to eight pages open, and you can open more with the plus.
+- **Tabs:** an agent can have up to eight pages open. The plus opens a new one.
 - **Better hands:** agents can drag, double click, use the right button, hold keys and point at places on maps, drawings and in games. The same works for you when you take control.
 - **After a crash:** the browser starts again. What was left of the last one kept it from that before.
 - **Look:** the glow around a page that is in use stays close to it.
