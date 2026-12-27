@@ -2,7 +2,140 @@
 import type { Harness, Preset, Provider } from '../data/harnesses'
 
 export const HARNESSES = {
+ "endpoints": [{"id": "my-box", "name": "My box", "format": "chat", "url": "http://localhost:8080/v1", "hasKey": false, "models": [{"id": "coder", "name": "Coder", "context": 128000, "output": 0}, {"id": "coder-small", "name": "Coder small", "context": 32000, "output": 0}]}, {"id": "cloud", "name": "Cloud", "format": "responses", "url": "https://api.example.com/v1", "hasKey": true, "models": [{"id": "large", "name": "Large", "context": 1000000, "output": 0}, {"id": "quick", "name": "Quick", "context": 200000, "output": 0}, {"id": "medium", "name": "Medium", "context": 200000, "output": 0}, {"id": "small", "name": "Small", "context": 200000, "output": 0}, {"id": "reasoner", "name": "Reasoner", "context": 200000, "output": 0}, {"id": "vision", "name": "Vision", "context": 200000, "output": 0}, {"id": "draft", "name": "Draft", "context": 200000, "output": 0}, {"id": "long", "name": "Long", "context": 200000, "output": 0}]}],
  "harnesses": [
+{
+ "docs": "https://github.com/zRuvix/Harnex#harnex-agent",
+ "given": false,
+ "id": "hx",
+ "install": "",
+ "key": null,
+ "knobs": [
+  {
+   "id": "helperModel",
+   "name": "Model for its helpers",
+   "about": "A quick one saves time and money. Without one they use the same.",
+   "kind": {
+    "as": "model"
+   }
+  },
+  {
+   "id": "fallback",
+   "name": "Model when the first fails",
+   "about": "It goes on with this one when the other cannot be reached.",
+   "kind": {
+    "as": "model"
+   }
+  },
+  {
+   "id": "unchecked",
+   "name": "Never look over its work again",
+   "about": "It otherwise runs a check when it changed code and tried nothing.",
+   "kind": {
+    "as": "switch"
+   }
+  },
+  {
+   "id": "projectMcp",
+   "name": "Tools a project brings along",
+   "about": "The servers in its .mcp.json. You are asked about each.",
+   "kind": {
+    "as": "switch"
+   }
+  }
+ ],
+ "program": "/usr/local/bin/harnex",
+ "seen": {
+  "version": "",
+  "state": "ready",
+  "at": 0,
+  "options": [
+   {
+    "id": "model",
+    "name": "Model",
+    "kind": "model",
+    "value": "my-box/coder",
+    "choices": [
+     {
+      "value": "my-box/coder",
+      "name": "Coder",
+      "about": "My box"
+     },
+     {
+      "value": "my-box/coder-small",
+      "name": "Coder small",
+      "about": "My box"
+     },
+     {
+      "value": "cloud/large",
+      "name": "Large",
+      "about": "Cloud"
+     },
+     {
+      "value": "cloud/quick",
+      "name": "Quick",
+      "about": "Cloud"
+     },
+      {"value": "cloud/medium", "name": "Medium", "about": "Cloud"},
+      {"value": "cloud/small", "name": "Small", "about": "Cloud"},
+      {"value": "cloud/reasoner", "name": "Reasoner", "about": "Cloud"},
+      {"value": "cloud/vision", "name": "Vision", "about": "Cloud"},
+      {"value": "cloud/draft", "name": "Draft", "about": "Cloud"},
+      {"value": "cloud/long", "name": "Long", "about": "Cloud"}
+    ]
+   },
+   {
+    "id": "effort",
+    "name": "Effort",
+    "kind": "effort",
+    "value": "usual",
+    "choices": [
+     {
+      "value": "usual",
+      "name": "Usual"
+     },
+     {
+      "value": "low",
+      "name": "Low"
+     },
+     {
+      "value": "medium",
+      "name": "Medium"
+     },
+     {
+      "value": "high",
+      "name": "High"
+     },
+     {
+      "value": "xhigh",
+      "name": "Very high"
+     },
+     {
+      "value": "max",
+      "name": "Most"
+     }
+    ]
+   }
+  ]
+ },
+ "setup": {
+  "program": "",
+  "args": "",
+  "env": [],
+  "knobs": {},
+  "options": {},
+  "helpers": true,
+  "shared": true
+ },
+ "shares": true,
+ "signIn": "",
+ "takes": [
+  "google",
+  "chat",
+  "anthropic",
+  "responses"
+ ]
+},
   {
    "docs": "https://code.claude.com/docs",
    "given": false,

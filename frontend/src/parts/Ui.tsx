@@ -2,7 +2,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { YOU, type Agent, type Id } from '../crew'
 import { Icon, type IconName } from '../icons'
-import { anyOf, nameOf, set, useStore } from '../store'
+import { anyOf, get, nameOf, set, useStore } from '../store'
 import type { Item } from './Menu'
 
 export const tint = (color: string) => ({ '--c': color }) as CSSProperties
@@ -27,7 +27,8 @@ export function Name({ id, size = 17 }: { id: Id; size?: number }) {
 }
 
 export const menuAt = (event: React.MouseEvent, menu: { title?: string; items: Item[] }) => { event.preventDefault(); event.stopPropagation(); set({ menu: { x: event.clientX, y: event.clientY, ...menu } }) }
-export const menuUnder = (element: Element, menu: { title?: string; items: Item[] }) => { const box = element.getBoundingClientRect(); set({ menu: { x: box.left, y: box.bottom + 6, ...menu } }) }
+/** Hangs a menu on a button, over or under it, wherever there is room. Pressing the button again closes it. */
+export const menuUnder = (element: Element, menu: { title?: string; items: Item[] }) => { const box = element.getBoundingClientRect(); set({ menu: get().menu?.by === element ? null : { x: box.left, y: box.bottom, by: element, ...menu } }) }
 
 export function moodName(agent: Agent, mood: string | undefined, paused: boolean) {
   if (agent.held || paused) return 'Paused'

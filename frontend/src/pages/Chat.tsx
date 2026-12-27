@@ -95,7 +95,7 @@ function Between({ pair }: { pair: [Id, Id] }) {
     <section className="chat-main" data-slim>
       <header className="chat-head"><Logos ids={pair} size={22} /><span className="chat-title"><b>{nameOf(pair[0])} and {nameOf(pair[1])}</b><small>What they gave each other</small></span><Bare icon="close" label="Back to the chat" size={20} onClick={() => set({ pair: null, wire: null })} /></header>
       <ol className="between">
-        {talk.map((each) => <li key={each.id}>{each.kind === 'note' ? <p className="feed-note">{each.text}</p> : <><Name id={each.from} />{each.kind === 'share' ? <>{each.text && <Words text={each.text} />}<Shared id={each.file} name={each.name} mime={each.mime} /></> : each.kind === 'hand' ? <p>{each.title}</p> : <Words text={each.text} />}</>}</li>)}
+        {talk.map((each) => <li key={each.id}>{each.kind === 'note' ? <p className="feed-note">{each.text}</p> : <><Name id={each.from} />{each.kind === 'share' ? <>{each.text && <Words text={each.text} by={each.from} />}<Shared id={each.file} name={each.name} mime={each.mime} /></> : each.kind === 'hand' ? <p>{each.title}</p> : <Words text={each.text} by={each.from} />}</>}</li>)}
         {!talk.length && <li className="none">Nothing went between these two yet.</li>}
       </ol>
     </section>

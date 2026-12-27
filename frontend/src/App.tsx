@@ -8,12 +8,14 @@ import { MiniMap, Rail, Top } from './parts/Bars'
 import { Find } from './parts/Find'
 import { Menu } from './parts/Menu'
 import { NeedsBox, Toast } from './parts/Needs'
+import { PlanBox } from './parts/Plans'
 import { Side } from './parts/Side'
 import { set, useStore, type Page } from './store'
 import { start } from './story'
 
 // Only the chat and the canvas are there from the start. The rest comes right after, while nobody waits for it.
-const parts = { home: () => import('./pages/Home'), start: () => import('./pages/Start'), tasks: () => import('./pages/Tasks'), shared: () => import('./pages/Shared'), browser: () => import('./pages/Browser'), review: () => import('./pages/Review'), usage: () => import('./pages/Usage'), new: () => import('./pages/New'), settings: () => import('./pages/Settings') }
+const parts = { home: () => import('./pages/Home'), start: () => import('./pages/Start'), tasks: () => import('./pages/Tasks'), shared: () => import('./pages/Shared'), browser: () => import('./pages/Browser'), review: () => import('./pages/Review'), usage: () => import('./pages/Usage'), new: () => import('./pages/New'), settings: () => import('./pages/Settings'), drawer: () => import('./parts/Drawer') }
+const Drawer = lazy(() => parts.drawer().then(({ Drawer }) => ({ default: Drawer })))
 const SHOWN: Partial<Record<Page, ComponentType>> = {
   chat: Chat,
   home: lazy(() => parts.home().then(({ Home }) => ({ default: Home }))),
@@ -39,6 +41,7 @@ export default function App() {
   const project = useStore((state) => state.project)
   const panel = useStore((state) => state.panel)
   const list = useStore((state) => state.list)
+  const drawer = useStore((state) => state.drawer)
   const carry = useStore((state) => (state.page === 'canvas' ? null : state.carry))
   // The canvas is there a moment later, or as soon as somebody wants to see it.
   const [drawn, setDrawn] = useState(false)
@@ -50,7 +53,7 @@ export default function App() {
   }, [])
   const Shown = SHOWN[page]
   return (
-    <main className="app" data-panel={panel} data-page={page} data-list={list}>
+    <main className="app" data-panel={panel} data-page={page} data-list={list} data-drawer={drawer}>
       {list && <Side />}
       {list && <button type="button" className="list-back" aria-label="Close the list" onClick={() => set({ list: false })} />}
       <Top />
@@ -60,8 +63,10 @@ export default function App() {
       </section>
       {page === 'canvas' && panel && <Panel />}
       {Shown && <Safe key={`${page} ${project}`}><Suspense><Shown key={project} /></Suspense></Safe>}
+      {drawer && <Suspense><Drawer /></Suspense>}
       {carry && <div className="carry" data-over={!!carry.over} style={{ left: carry.x, top: carry.y }}><Icon name="tasks" size={16} />{carry.title}</div>}
       <NeedsBox />
+      <PlanBox />
       <Toast />
       <Find />
       <Menu />

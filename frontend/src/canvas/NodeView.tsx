@@ -9,6 +9,9 @@ import { moodName } from '../parts/Ui'
 import { plain } from '../parts/Words'
 import { go } from '../desk'
 import { board } from './board'
+import { Live } from '../parts/Live'
+import { close, take } from '../tabs'
+import { ownerOf } from './pages'
 import { Screen } from './Screen'
 import type { Side } from './ways'
 
@@ -25,7 +28,9 @@ export const NodeView = memo(function NodeView({ node }: { node: Node }) {
   const picked = useStore((state) => state.picked.includes(node.id))
   const over = useStore((state) => state.over === node.id)
   const agent = useStore((state) => (node.kind === 'agent' ? state.agents.find(({ id }) => id === node.id) : undefined))
-  const browses = useStore((state) => node.kind === 'agent' && state.tabs.some((tab) => tab.owner === node.id && tab.busy && !tab.taken))
+  const page = node.kind === 'page' ? ownerOf(node) : null
+  const color = useStore((state) => state.agents.find(({ id }) => id === (page ?? node.id))?.color)
+  const browses = useStore((state) => (node.kind === 'agent' || !!page) && state.tabs.some((tab) => tab.owner === (page ?? node.id) && tab.busy && !tab.taken))
 
   useLayoutEffect(() => {
     const element = root.current!
@@ -45,12 +50,13 @@ export const NodeView = memo(function NodeView({ node }: { node: Node }) {
       data-locked={!!node.locked}
       data-folded={!!node.folded}
       data-browses={browses}
-      aria-label={agent?.name ?? { note: 'Note', task: 'Task', file: 'File', agent: 'Agent' }[node.kind]}
-      style={{ transform: `translate(${node.x}px, ${node.y}px)`, width: node.w, '--c': agent?.color ?? '#fff' } as React.CSSProperties}
+      aria-label={agent?.name ?? { note: 'Note', task: 'Task', file: 'File', agent: 'Agent', page: 'Page' }[node.kind]}
+      style={{ transform: `translate(${node.x}px, ${node.y}px)`, width: node.w, '--c': color ?? '#fff' } as React.CSSProperties}
     >
       {agent && <AgentNode agent={agent} width={node.w} more={node.more} folded={!!node.folded} />}
       {node.kind === 'task' && <LooseTask id={node.id} more={node.more} />}
       {node.kind === 'note' && <Note node={node} />}
+      {page && <PageNode owner={page} />}
       {node.kind === 'file' && <FileNode id={node.id} />}
       {agent && SIDES.map((side) => <i key={side} className="port" data-port={side} />)}
       {!node.folded && node.kind !== 'file' && <i className="size" data-size />}
@@ -66,7 +72,6 @@ const AgentNode = memo(function AgentNode({ agent, width, more, folded }: { agen
       {!folded && <>
         <Screen id={agent.id} width={width - 34} />
         <Doing id={agent.id} more={more} />
-        <Browses id={agent.id} />
         <Helpers id={agent.id} />
         <Asks id={agent.id} />
         <Made id={agent.id} />
@@ -104,10 +109,31 @@ function Doing({ id, more }: { id: string; more: number }) {
   )
 }
 
-function Browses({ id }: { id: string }) {
-  const tab = useStore((state) => state.tabs.find(({ owner, busy, taken }) => owner === id && (busy || taken)))
-  if (!tab) return null
-  return <button type="button" className="node-page" title="Watch it" onClick={() => void go('browser', { watched: id })}><Icon name="globe" size={17} /><span>{tab.title || tab.url || 'A page'}</span><b>{tab.taken ? 'You' : 'Live'}</b></button>
+/** The page an agent has open, as a window. The person can use it right here. */
+function PageNode({ owner }: { owner: string }) {
+  const tab = useStore((state) => state.tabs.find((each) => each.owner === owner))
+  const name = useStore((state) => state.agents.find(({ id }) => id === owner)?.name)
+  const icon = useStore((state) => state.agents.find(({ id }) => id === owner)?.icon)
+  // The canvas is under every page. Pictures only come while somebody sees it.
+  const seen = useStore((state) => state.page === 'canvas')
+  // Whoever leaves gives the mouse back, or the agent would wait forever.
+  useEffect(() => () => { if (seen && get().tabs.find((each) => each.owner === owner)?.taken) take(owner, false) }, [owner, seen])
+  const taken = !!tab?.taken
+  return (
+    <>
+      <header>
+        <Icon name={icon ?? 'globe'} size={20} />
+        <span className="node-name"><b>{tab?.title || tab?.url || 'A page'}</b><small>{taken ? `${name} waits for you` : tab?.busy ? `${name} is using it` : tab?.url || name}</small></span>
+        {tab && <>
+          <button type="button" className="page-key" data-on={taken} onClick={() => take(owner, !taken)}>{taken ? 'Hand it back' : 'Take control'}</button>
+          <button type="button" className="page-key" aria-label="Open it large" title="Open it large" onClick={() => void go('browser', { watched: owner })}><Icon name="full" size={16} /></button>
+          <button type="button" className="page-key" aria-label="Close the page" title="Close the page" onClick={() => close(owner)}><Icon name="close" size={16} /></button>
+        </>}
+      </header>
+      {/* While the person uses the page, the canvas leaves the mouse and the wheel alone. */}
+      <div className="page-view" data-taken={taken} data-ui={taken || undefined}>{seen && tab && <Live tab={tab} />}</div>
+    </>
+  )
 }
 
 function Helpers({ id }: { id: string }) {

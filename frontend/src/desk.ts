@@ -4,7 +4,7 @@ import { board } from './canvas/board'
 import { fit } from './canvas/camera'
 import { minute } from './clock'
 import { calm } from './fx'
-import { PROJECTS, chain, lay, projectOf, type Project } from './data/projects'
+import { PROJECTS, chain, projectOf, type Project } from './data/projects'
 import { load as open, projects } from './live/hear'
 import { ask, link } from './live/link'
 import { flush, trouble } from './live/sync'
@@ -65,7 +65,7 @@ export function openProject(id: string, page: Page = 'chat', more: Partial<State
     if (!next) return
     dropAll()
     forget()
-    set({ project: id, agents: next.agents, nodes: next.nodes, wires: next.wires, tasks: next.tasks, talk: next.talk, logs: next.logs, plans: next.plans ?? {}, helpers: [], words: {}, changes: next.changes, files: next.files ?? [], facts: next.facts ?? [], tabs: [], file: null, watched: null, says: {}, mood: {}, seen: Object.fromEntries(next.agents.map((agent) => [agent.id, minute()])), picked: [], wire: null, pair: null, change: null, task: null, one: next.agents[0]?.id ?? '', paused: false, ...more })
+    set({ project: id, agents: next.agents, nodes: next.nodes, wires: next.wires, tasks: next.tasks, talk: next.talk, logs: next.logs, plans: next.plans ?? {}, helpers: [], words: {}, changes: next.changes, files: next.files ?? [], facts: next.facts ?? [], tabs: [], file: null, place: null, watched: null, says: {}, mood: {}, seen: Object.fromEntries(next.agents.map((agent) => [agent.id, minute()])), picked: [], wire: null, pair: null, change: null, task: null, one: next.agents[0]?.id ?? '', paused: false, ...more })
     if (!met.has(id)) hideNew()
     for (const agent of next.agents) free(agent.id)
     resume()
@@ -86,25 +86,22 @@ async function openLive(id: string, page: Page, more: Partial<State>) {
   void projects()
 }
 
-/** A folder with a few agents in it. The first one gets the first message. */
-export async function makeProject(folder: string, apps: string[], first: string, may: Partial<Agent['may']>) {
-  const name = folder.split(/[/\\]/).filter(Boolean).at(-1) ?? folder
-  const id = `new-${newId()}`
-  const agents: Agent[] = []
-  for (const app of apps) { const found = foundOf(app); if (found) { const agent = makeAgent(found, `${app}-${newId()}`, agents); agents.push({ ...agent, may: { ...agent.may, ...may } }) } }
-  const wires = chain(agents.map((agent) => agent.id))
+/** Opens a folder as a project, ready for the first message. One that is here already is only opened. */
+export async function makeProject(folder: string) {
+  const plain = (path: string) => path.replace(/[/\\]+$/, '').toLowerCase()
+  const known = PROJECTS.find(({ path }) => plain(path) === plain(folder))
+  if (known) { openProject(known.id, known.agents.length ? 'chat' : 'start'); return }
   if (link.on) {
     try {
-      const made = await ask<{ id: string }>('POST', '/projects', { path: folder, about: '', agents, canvas: { nodes: lay(agents), wires } })
+      const made = await ask<{ id: string }>('POST', '/projects', { path: folder, about: '', agents: [], canvas: { nodes: [], wires: [] } })
       await projects()
-      await openLive(made.id, agents.length ? 'chat' : 'start', {})
-      if (first.trim() && agents[0]) { set({ one: agents[0].id }); void tell(agents[0].id, first.trim()) }
+      await openLive(made.id, 'start', {})
     } catch (why) { trouble(why) }
     return
   }
-  PROJECTS.unshift({ id, name, path: folder, about: folder, state: 'running', when: minute(), agents, wires, nodes: lay(agents), tasks: [], talk: [], logs: {}, changes: [] })
-  openProject(id, agents.length ? 'chat' : 'start')
-  if (first.trim() && agents[0]) setTimeout(() => void tell(agents[0].id, first.trim()), 500)
+  const id = `new-${newId()}`
+  PROJECTS.unshift({ id, name: folder.split(/[/\\]/).filter(Boolean).at(-1) ?? folder, path: folder, about: folder, state: 'running', when: minute(), agents: [], wires: [], nodes: [], tasks: [], talk: [], logs: {}, changes: [] })
+  openProject(id, 'start')
 }
 
 export function removeProject(id: string) {

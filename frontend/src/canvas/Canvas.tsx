@@ -11,6 +11,7 @@ import { assign, pass, share } from '../story'
 import { board } from './board'
 import { GRID, camera, fit, look, onCamera, pan, toWorld, zoomAt, zoomTo } from './camera'
 import { NodeView } from './NodeView'
+import { ownerOf } from './pages'
 import { port, type Side } from './ways'
 
 type Drag =
@@ -169,7 +170,9 @@ export function Canvas() {
       const free = last.current.alt || !get().snap
       const w = now.node.w + at.x - now.x
       const more = now.node.more + at.y - now.y
-      changeNode(now.id, { w: Math.max(192, Math.min(720, free ? Math.round(w) : Math.round(w / GRID) * GRID)), more: Math.max(0, Math.min(480, free ? Math.round(more) : Math.round(more / GRID) * GRID)) })
+      // A page keeps its shape, so only its width counts.
+      if (now.node.kind === 'page') changeNode(now.id, { w: Math.max(336, Math.min(1296, free ? Math.round(w) : Math.round(w / GRID) * GRID)) })
+      else changeNode(now.id, { w: Math.max(192, Math.min(720, free ? Math.round(w) : Math.round(w / GRID) * GRID)), more: Math.max(0, Math.min(480, free ? Math.round(more) : Math.round(more / GRID) * GRID)) })
     }
     if (now.kind === 'row') {
       now.moved ||= Math.hypot(last.current.x - now.x, last.current.y - now.y) > 5
@@ -309,6 +312,7 @@ export function Canvas() {
     if (id) {
       if (id.startsWith('task-')) dispatchEvent(new CustomEvent('name-task', { detail: id }))
       else if (id.startsWith('file-')) void go('shared', { file: Number(id.slice(5)) })
+      else if (nodeOf(id)?.kind === 'page') void go('browser', { watched: ownerOf(nodeOf(id)!) })
       else if (agentOf(id)) { set({ one: id }); void go('chat') }
       return
     }

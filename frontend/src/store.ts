@@ -1,9 +1,10 @@
+import type { Shell, Term } from './terms'
 import { useRef, useSyncExternalStore } from 'react'
 import { YOU, type Agent, type Id } from './crew'
 import type { Change } from './data/changes'
 import { minute } from './clock'
 import { ATLAS } from './sample/projects'
-import type { Harness, Preset, Provider } from './data/harnesses'
+import type { Endpoint, Harness, Preset, Provider } from './data/harnesses'
 import type { Item } from './parts/Menu'
 import { link } from './live/link'
 
@@ -15,7 +16,11 @@ export interface Task { id: number; title: string; owner: Id | null; /** 0 to 1.
 export interface Todo { text: string; done: boolean }
 
 /** A thing on the canvas. `h` is measured, `more` is the extra height somebody pulled it to. */
-export interface Node { id: Id; kind: 'agent' | 'task' | 'note' | 'file'; x: number; y: number; w: number; h: number; more: number; locked?: boolean; folded?: boolean; text?: string }
+export interface Node { id: Id; kind: 'agent' | 'task' | 'note' | 'file' | /** The page an agent has open. */ 'page'; x: number; y: number; w: number; h: number; more: number; locked?: boolean; folded?: boolean; text?: string }
+/** `from` and `to` are places in the lines of the part. The lines come along, because the part may change. */
+export interface LineNote { id: number; part: string; path: string; from: number; to: number; place: string; lines: string[]; text: string }
+/** Nobody has said yet which pages are open. */
+export const NO_TABS: Tab[] = []
 export interface Wire { id: string; a: Id; b: Id }
 
 export type Talk =
@@ -53,6 +58,8 @@ export interface State {
   files: SharedFile[]
   /** The file that is open. */
   file: number | null
+  /** The file of the project that is open, and in whose copy it lies. */
+  place: { path: string; by?: Id } | null
   facts: Fact[]
   tabs: Tab[]
   /** Whose tab is watched. */
@@ -67,11 +74,15 @@ export interface State {
   change: string | null
   find: boolean
   needs: boolean
+  /** Where the list of plans is open. */
+  planBox: { left: number; top?: number; bottom?: number } | null
   calm: boolean
   /** How large the dots of the canvas are. */
   size: number
   /** What the person wants to be told about. */
-  tell: { ask: boolean; done: boolean; change: boolean }
+  tell: { /** Also while another window is in front. */ outside: boolean; ask: boolean; done: boolean; change: boolean }
+  /** What the person wrote to lines of a change and has not sent yet. */
+  notes: Record<string, LineNote[]>
   agents: Agent[]
   tasks: Task[]
   nodes: Node[]
@@ -93,12 +104,19 @@ export interface State {
   pair: [Id, Id] | null
   paused: boolean
   tool: 'pick' | 'hand'
+  /** The person's terminals, which one shows, and whether the drawer with them is open. */
+  terms: Term[]
+  shells: Shell[]
+  term: string
+  drawer: boolean
+  drawerHeight: number
   panel: boolean
   /** What is beside the chat. */
   side: boolean
   /** The list of chats, which is put away on a phone. */
   list: boolean
-  menu: { x: number; y: number; items: Item[]; title?: string } | null
+  /** With `by` it hangs on the button that opened it, and not on a point. */
+  menu: { x: number; y: number; items: Item[]; title?: string; by?: Element } | null
   /** The name of this agent is being typed. */
   naming: Id | null
   /** The task that is open in the list. */
@@ -121,12 +139,16 @@ export interface State {
   atOnce: number
   /** The agents' browser has a window of its own as well. */
   browserWindow: boolean
+  /** Projects whose chats are put away in the list. */
+  folded: string[]
   /** Which settings are open, and of which program. */
   part: string
   harnesses: Harness[]
   presets: Preset[]
   /** The one provider that everybody shares. */
   provider: Provider | null
+  /** Where HarneX Agent finds its models. */
+  endpoints: Endpoint[]
   program: string | null
 }
 
@@ -134,12 +156,12 @@ export interface State {
 const wide = typeof innerWidth === 'undefined' || innerWidth > 900
 
 let state: State = {
-  page: 'chat', one: ATLAS.agents[0].id, project: ATLAS.id, listed: 0, changes: ATLAS.changes, files: ATLAS.files ?? [], file: null, facts: ATLAS.facts ?? [], tabs: [], watched: null, turns: {}, trouble: null, away: false, change: null, find: false, needs: false, calm: false, size: 1, tell: { ask: true, done: true, change: true },
+  page: 'chat', one: ATLAS.agents[0].id, project: ATLAS.id, listed: 0, changes: ATLAS.changes, files: ATLAS.files ?? [], file: null, place: null, facts: ATLAS.facts ?? [], tabs: [], watched: null, turns: {}, trouble: null, away: false, change: null, find: false, needs: false, planBox: null, calm: false, size: 1, tell: { outside: true, ask: true, done: true, change: true }, notes: {},
   agents: ATLAS.agents, tasks: ATLAS.tasks, nodes: ATLAS.nodes, wires: ATLAS.wires, logs: ATLAS.logs, talk: ATLAS.talk,
   mood: {},
   says: {},
-  words: {}, plans: ATLAS.plans ?? {}, helpers: [], seen: {}, harnesses: [], presets: [], provider: null, mainApp: '', atOnce: 0, browserWindow: false, part: 'programs', program: null,
-  picked: [], wire: null, pair: null, paused: false, tool: 'pick', panel: wide, side: typeof innerWidth === 'undefined' || innerWidth > 1240, list: wide, menu: null, naming: null, task: null, carry: null, over: null, wheelZoom: false,
+  words: {}, plans: ATLAS.plans ?? {}, helpers: [], seen: {}, harnesses: [], presets: [], provider: null, endpoints: [], mainApp: '', atOnce: 0, browserWindow: false, folded: [], part: 'programs', program: null,
+  picked: [], wire: null, pair: null, paused: false, tool: 'pick', terms: [], shells: [], term: '', drawer: false, drawerHeight: 300, panel: wide, side: typeof innerWidth === 'undefined' || innerWidth > 1240, list: wide, menu: null, naming: null, task: null, carry: null, over: null, wheelZoom: false,
   snap: true, dots: true, map: wide, wireStyle: 'step', sound: false, askRun: true, stopAtLimit: true,
 }
 

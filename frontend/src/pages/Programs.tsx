@@ -1,6 +1,6 @@
 /** Every program that can be an agent, with a page of settings for each, and the one provider they can share. */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { PROVIDER_ICON, addAccount, again, check, dropAccount, harnessOf, iconOf, look, lookAround, nameAccount, nameFor, newer, saveProvider, saveSetup, stateOf, terminal, update, type Format, type Harness, type Knob, type Variable } from '../data/harnesses'
+import { OWN, PROVIDER_ICON, addAccount, again, check, dropAccount, harnessOf, iconOf, look, lookAround, nameAccount, nameFor, newer, saveProvider, saveSetup, stateOf, terminal, turn, update, type Format, type Harness, type Knob, type Variable } from '../data/harnesses'
 import { Icon, type IconName } from '../icons'
 import { link } from '../live/link'
 import { Bare } from '../parts/Bars'
@@ -9,13 +9,14 @@ import type { Item } from '../parts/Menu'
 import { Choice, Key, Toggle } from '../parts/Ui'
 import { Copy } from '../parts/Words'
 import { set, useStore } from '../store'
+import { Endpoints } from './Endpoints'
 
 export function Row({ name, about, children }: { name: string; about?: string; children: ReactNode }) {
   return <div className="setting"><span><b>{name}</b>{about && <small>{about}</small>}</span>{children}</div>
 }
 
 /** Text that is saved once somebody is through with it. */
-function Text({ value, label, placeholder, secret, onSave }: { value: string; label: string; placeholder?: string; secret?: boolean; onSave: (value: string) => void }) {
+export function Text({ value, label, placeholder, secret, onSave }: { value: string; label: string; placeholder?: string; secret?: boolean; onSave: (value: string) => void }) {
   const [text, setText] = useState(value)
   useEffect(() => setText(value), [value])
   return <input className="field small" type={secret ? 'password' : 'text'} value={text} aria-label={label} placeholder={placeholder} spellCheck={false} autoComplete="off" onChange={(event) => setText(event.target.value)} onBlur={() => { if (text !== value) onSave(text.trim()) }} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />
@@ -24,24 +25,45 @@ function Text({ value, label, placeholder, secret, onSave }: { value: string; la
 /** A line for the terminal, ready to be copied. */
 const Command = ({ text }: { text: string }) => <div className="command"><code>{text}</code><Copy text={text} /></div>
 
+/** Sees by itself what was installed meanwhile: at once, when the person comes back, and all the time while one is `missed`. */
+function useFinds(missed: boolean) {
+  useEffect(() => {
+    let busy = false
+    const search = async () => { if (busy || document.hidden) return; busy = true; await again(true); busy = false }
+    void search()
+    const timer = missed ? setInterval(() => void search(), 3000) : undefined
+    addEventListener('focus', search)
+    return () => { clearInterval(timer); removeEventListener('focus', search) }
+  }, [missed])
+}
+
+/** Says what came of it, so that nobody wonders whether it did something. */
+function LookAgain({ missed }: { missed?: string }) {
+  const [state, setState] = useState<'' | 'busy' | 'done'>('')
+  const press = async () => { setState('busy'); await Promise.all([again(), new Promise((resolve) => setTimeout(resolve, 400))]); setState('done') }
+  return <><Key icon="reload" disabled={state === 'busy'} onClick={() => void press()}>{state === 'busy' ? 'Looking' : 'Look again'}</Key><span className="soft" role="status">{state === 'done' && (missed ? `${missed} is not here yet.` : 'This is all there is.')}</span></>
+}
+
 export function Programs() {
   const harnesses = useStore((state) => state.harnesses)
   const program = useStore((state) => state.program)
   const provider = useStore((state) => state.provider)
+  useStore((state) => state.endpoints)
   const loaded = harnesses.length > 0
   useEffect(() => { if (loaded) void lookAround() }, [loaded])
   const one = harnesses.find(({ id }) => id === program)
+  useFinds(!!one && !one.program)
   if (one) return <One key={one.id} harness={one} />
   const here = harnesses.filter(({ program }) => program)
   const rest = harnesses.filter(({ program }) => !program)
   return <>
     <h1>Programs</h1>
-    <p className="soft setting-text">Each of these can be an agent in Harnex. They run on this computer with your own sign-in{provider ? `, or on ${provider.name}, which they share` : ', or you set one provider that all of them share'}.</p>
+    <p className="soft setting-text">Each of these can be an agent in Harnex. HarneX Agent is a part of Harnex and talks to any model you give it. The others run on this computer with your own sign-in{provider ? `, or on ${provider.name}, which they share` : ', or you set one provider that all of them share'}.</p>
     <h2 className="part-head">On this computer</h2>
     <ul className="programs">{here.map((harness) => <Line key={harness.id} harness={harness} />)}{!here.length && <li className="none">None of them yet.</li>}</ul>
     <h2 className="part-head">You can add</h2>
     <ul className="programs">{rest.map((harness) => <Line key={harness.id} harness={harness} />)}</ul>
-    {link.on && <div className="keys"><Key icon="reload" onClick={() => void again()}>Look again</Key></div>}
+    {link.on && <div className="keys"><LookAgain /></div>}
   </>
 }
 
@@ -54,6 +76,7 @@ function Line({ harness }: { harness: Harness }) {
         <Icon name={iconOf(harness.id)} size={26} /><b>{nameFor(harness.id)}{version && <code>{version}</code>}</b>
         <small>{kind !== 'gone' && <Light kind={kind} />}{word}</small><Icon name="right" size={14} />
       </button>
+      {harness.program && <Toggle on={!harness.setup.off} label={`Use ${nameFor(harness.id)}`} onChange={(on) => void turn(harness.id, on)} />}
       {newer(harness) && harness.id === harness.of && <Update harness={harness} />}
     </li>
   )
@@ -100,7 +123,9 @@ function One({ harness }: { harness: Harness }) {
   const mainApp = useStore((state) => state.mainApp)
   const [looks, setLooks] = useState(false)
   const name = nameFor(id)
+  useStore((state) => state.endpoints)
   const state = stateOf(harness)
+  const ours = harness.of === OWN
   const [waits, setWaits] = useState(false)
   const [sure, setSure] = useState(false)
   const extra = id !== harness.of
@@ -129,31 +154,38 @@ function One({ harness }: { harness: Harness }) {
       <Bare icon="back" label="All programs" size={20} onClick={() => set({ program: null })} />
       <Icon name={iconOf(id)} size={38} />
       <span><h1>{name}</h1><small data-state={state.kind}>{harness.program && <Light kind={state.kind} />}{state.word}{harness.told?.version && `, version ${harness.told.version}`}</small></span>
-      {harness.program && <Key icon="reload" disabled={looks} onClick={() => void tryIt()}>{looks ? 'Starting it' : 'Check it'}</Key>}
+      {harness.program && !setup.off && <Key icon="reload" disabled={looks} onClick={() => void tryIt()}>{looks ? 'Starting it' : 'Check it'}</Key>}
       <a className="key" href={harness.docs} target="_blank" rel="noreferrer"><Icon name="out" size={16} />Its docs</a>
     </header>
     {seen?.why && state.kind === 'broken' && <p className="oops">{seen.why}</p>}
 
     {!harness.program && harness.install && <section className="group">
       <h2>Install it</h2>
-      <p className="soft">Run this in a terminal. Harnex finds it by itself after that.</p>
+      <p className="soft">Run this in a terminal. This page sees by itself when it is there.</p>
       <Command text={harness.install} />
-      <div className="keys"><Key icon="terminal" onClick={() => void terminal(id, true)}>Open a terminal with it</Key>{link.on && <Key icon="reload" onClick={() => void again()}>Look again</Key>}</div>
+      <div className="keys"><Key icon="terminal" onClick={() => void terminal(id, true)}>Open a terminal with it</Key>{link.on && <LookAgain missed={name} />}</div>
     </section>}
 
-    <section className="group">
+    {harness.program && <section className="group">
+      <Row name={`Use ${name}`} about={setup.off ? 'It is off. Nothing starts it, and its chats wait until you turn it on.' : 'Turn it off to stop it and take it out of new chats. Its chats and what you set here stay.'}><Toggle on={!setup.off} label={`Use ${name}`} onChange={(on) => void turn(id, on)} /></Row>
+    </section>}
+
+    {ours && <Endpoints />}
+    {ours && shares && <section className="group"><Row name={`Also on ${provider.name}`} about={provider.model ? `The model you set for all programs, ${provider.model}, is in its list too.` : 'Set a model there first, under One provider for all.'}><Toggle on={setup.shared} label={`Also on ${provider.name}`} onChange={(shared) => save({ shared })} /></Row></section>}
+
+    {!ours && <section className="group">
       <h2>Account</h2>
       {shares && <Row name="Runs on" about={setup.shared ? `It uses the key and the model you set for ${provider.name}.` : 'It uses its own sign-in, or a key of its own.'}><Choice label="Runs on" value={setup.shared ? 'shared' : 'own'} onChange={(value) => save({ shared: value === 'shared' })} options={[{ value: 'own', name: 'Its own' }, { value: 'shared', name: provider.name }]} /></Row>}
       {!shares && <p className="soft">{provider && !harness.takes.length ? `It only works with its own account, so it cannot use ${provider.name}.` : `It uses its own sign-in${harness.takes.length ? '. It could also run on a provider that all of them share' : ''}.`}</p>}
       {!(shares && setup.shared) && harness.program && (state.kind === 'ready' || extra || harness.accounts) && <Accounts harness={harness} signIn={(app) => void signIn(app)} />}
-      {!(shares && setup.shared) && harness.signIn && state.kind !== 'ready' && <>
+      {!(shares && setup.shared) && harness.signIn && !['ready', 'off'].includes(state.kind) && <>
         {/* The line alone would sign in the first account. */}
         {!extra && <Command text={harness.signIn} />}
         <div className="keys"><Key icon="login" main disabled={!harness.program || waits} onClick={() => void signIn(id)}>{waits ? 'Waiting for you to sign in' : extra ? `Sign in to ${harness.account}` : 'Sign in'}</Key></div>
       </>}
       {harness.accounts && harness.program && link.on && <Row name="Name of this account" about="You see it wherever you choose an agent."><Text label="Name of this account" value={harness.account} placeholder="Personal" onSave={(value) => { if (value || !extra) void nameAccount(id, value) }} /></Row>}
-      {!(shares && setup.shared) && harness.key && (own || state.kind !== 'ready') && <Row name="A key instead" about={own ? 'A key is saved. Type another one to change it, or take it out below.' : `Goes to ${name} only, as ${harness.key}.`}><Text secret label="Its key" value="" placeholder={own ? 'Saved' : 'Paste a key'} onSave={(value) => { if (value) save({ env: [...setup.env.filter(({ name }) => name !== harness.key), { name: harness.key!, value }] }) }} /></Row>}
-    </section>
+      {!(shares && setup.shared) && harness.key && (own || !['ready', 'off'].includes(state.kind)) && <Row name="A key instead" about={own ? 'A key is saved. Type another one to change it, or take it out below.' : `Goes to ${name} only, as ${harness.key}.`}><Text secret label="Its key" value="" placeholder={own ? 'Saved' : 'Paste a key'} onSave={(value) => { if (value) save({ env: [...setup.env.filter(({ name }) => name !== harness.key), { name: harness.key!, value }] }) }} /></Row>}
+    </section>}
 
     {harness.program && harness.updates && <section className="group">
       <h2>Version</h2>
@@ -172,14 +204,16 @@ function One({ harness }: { harness: Harness }) {
     <section className="group">
       <h2>How it works</h2>
       <Row name="Helpers of its own" about={harness.given ? 'It has none itself, so Harnex gives it some.' : 'It may start others for parts of its work. You see them in its chat.'}><Toggle on={setup.helpers} label="Helpers of its own" onChange={(helpers) => save({ helpers })} /></Row>
-      {harness.knobs.map((knob) => <KnobRow key={knob.id} knob={knob} value={setup.knobs[knob.id] ?? ''} onSave={(value) => { const { [knob.id]: _, ...rest } = setup.knobs; save({ knobs: value ? { ...rest, [knob.id]: value } : rest }) }} />)}
-      <Row name="The one new chats are with" about="Until you choose another one."><Toggle on={mainApp === id} label="New chats are with this one" onChange={(on) => set({ mainApp: on ? id : '' })} /></Row>
+      {harness.knobs.map((knob) => <KnobRow key={knob.id} knob={knob} models={seen?.options.find(({ kind }) => kind === 'model')?.choices ?? []} value={setup.knobs[knob.id] ?? ''} onSave={(value) => { const { [knob.id]: _, ...rest } = setup.knobs; save({ knobs: value ? { ...rest, [knob.id]: value } : rest }) }} />)}
+      {!setup.off && <Row name="The one new chats are with" about="Until you choose another one."><Toggle on={mainApp === id} label="New chats are with this one" onChange={(on) => set({ mainApp: on ? id : '' })} /></Row>}
     </section>
 
     <section className="group">
       <h2>How it is started</h2>
+      {!ours && <>
       <Row name="Program" about="Only when Harnex does not find it, or finds the wrong one."><Text label="Program" value={setup.program} placeholder={harness.program ?? 'Its path'} onSave={(value) => save({ program: value })} /></Row>
       <Row name="More arguments" about="Put behind its own. Quotes keep words together."><Text label="More arguments" value={setup.args} placeholder="None" onSave={(value) => save({ args: value })} /></Row>
+      </>}
       <Variables all={setup.env} onSave={(env) => save({ env })} />
     </section>
 
@@ -191,12 +225,13 @@ function One({ harness }: { harness: Harness }) {
   </>
 }
 
-function KnobRow({ knob, value, onSave }: { knob: Knob; value: string; onSave: (value: string) => void }) {
+function KnobRow({ knob, models, value, onSave }: { knob: Knob; models: { value: string; name: string; about?: string }[]; value: string; onSave: (value: string) => void }) {
   const { kind } = knob
   return (
     <Row name={knob.name} about={knob.about}>
       {kind.as === 'switch' ? <Toggle on={value === 'true'} label={knob.name} onChange={(on) => onSave(on ? 'true' : '')} />
         : kind.as === 'text' ? <Text label={knob.name} value={value} placeholder="Usual" onSave={onSave} />
+        : kind.as === 'model' ? <Pick label={knob.name} title={knob.name} name={models.find((model) => model.value === value)?.name ?? (value || 'None')} items={() => [{ label: 'None', checked: !value, run: () => onSave('') }, ...models.map((model): Item => ({ label: model.name, detail: model.about, checked: model.value === value, run: () => onSave(model.value) }))]} />
         : kind.as === 'pick' && <Pick label={knob.name} title={knob.name} name={kind.of.find(([id]) => id === value)?.[1] ?? 'Usual'} items={() => [{ label: 'Usual', checked: !value, run: () => onSave('') }, ...kind.of.map(([id, name]): Item => ({ label: name, checked: id === value, run: () => onSave(id) }))]} />}
     </Row>
   )
@@ -215,7 +250,7 @@ function Variables({ all, onSave }: { all: Variable[]; onSave: (all: Variable[])
   )
 }
 
-const FORMATS: { value: Format; name: string }[] = [{ value: 'chat', name: 'Chat completions' }, { value: 'responses', name: 'Responses' }, { value: 'anthropic', name: 'Anthropic messages' }, { value: 'google', name: 'Google' }]
+export const FORMATS: { value: Format; name: string }[] = [{ value: 'chat', name: 'Chat completions' }, { value: 'responses', name: 'Responses' }, { value: 'anthropic', name: 'Anthropic messages' }, { value: 'google', name: 'Google' }]
 
 /** One key for everybody. */
 export function ProviderPage() {

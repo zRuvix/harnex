@@ -6,7 +6,7 @@ import type { Line, Node } from '../store'
 import { ATLAS_CHANGES, SHOP_CHANGES } from './changes'
 import { ATLAS_FILES } from './files'
 
-const make = (id: Id, app: string, title: string, more: Partial<Agent> = {}): Agent => makeAgent(foundOf(app)!, id, [], { title, most: 400, ...more })
+const make = (id: Id, app: string, title: string, more: Partial<Agent> = {}): Agent => makeAgent(foundOf(app)!, `${id}-${title.length}`, [], { id, title, most: 400, ...more })
 /** Lines with their minutes: `>` is something it said on the way. */
 const lines = (all: [number, string][]): Line[] => all.map(([at, text]) => (text.startsWith('>') ? { at, text: text.slice(1), said: true } : { at, text }))
 

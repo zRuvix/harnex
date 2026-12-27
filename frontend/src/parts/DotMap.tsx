@@ -34,7 +34,7 @@ export function DotMap({ agents, nodes, wires, live, pitch = 7, label }: Props) 
       if (element.height !== Math.round(h * ratio)) element.height = Math.round(h * ratio)
       paint.setTransform(ratio, 0, 0, ratio, 0, 0)
       paint.clearRect(0, 0, w, h)
-      const shown = nodes.filter(({ kind }) => kind !== 'note' && kind !== 'task')
+      const shown = nodes.filter(({ kind }) => kind !== 'note' && kind !== 'task' && kind !== 'page')
       const left = Math.min(...shown.map(({ x }) => x))
       const top = Math.min(...shown.map(({ y }) => y))
       const width = Math.max(...shown.map(({ x, w }) => x + w)) - left

@@ -8,6 +8,8 @@ import { assign, bring, finish, pass, share, tell } from './story'
 import { chat, go } from './desk'
 import { kindOf } from './parts/Picture'
 import { link } from './live/link'
+import { close, step, take } from './tabs'
+import { openTerm } from './terms'
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform)
 export const mod = (key: string) => (mac ? `⌘${key}` : `Ctrl ${key}`)
@@ -16,7 +18,7 @@ type At = { x: number; y: number }
 
 export const agentItems = (at?: At, wiredTo?: Id): Item[] => [
   ...FOUND.filter(({ missing }) => !missing).map((found): Item => ({ label: found.app, icon: found.icon, run: () => void addAgent(found, at, wiredTo) })),
-  '-', { label: 'More agents', icon: 'plus', detail: `${FOUND.filter(({ missing }) => missing).length} you can install`, run: () => void go('settings', { part: 'programs', program: null }) },
+  '-', { label: 'More agents', icon: 'plus', detail: `${FOUND.filter(({ missing, off }) => missing && !off).length} you can install`, run: () => void go('settings', { part: 'programs', program: null }) },
 ]
 
 /** Opens this one's chat and puts the cursor into it. */
@@ -98,6 +100,7 @@ export function nodeItems(id: Id): { title: string; items: Item[] } {
       { label: 'Open its chat', icon: 'full', run: () => { set({ one: id }); void go('chat') } },
       '-',
       ...shareItems(id),
+      ...(link.on ? [{ label: 'Terminal in its copy', icon: 'terminal' as const, run: () => void openTerm({ agent: id }) }] : []),
       { label: 'Connect to', icon: 'link', disabled: !others(id).length, sub: others(id).map((other): Item => ({ label: other.name, icon: other.icon, checked: !!wired(id, other.id), run: () => { const wire = wired(id, other.id); if (wire) cut(wire.id); else connect(id, other.id) } })) },
       '-',
       { label: 'Access', icon: accessOf(agent.may).icon, sub: [...ACCESS.map((access): Item => ({ label: access.name, detail: access.about, icon: access.icon, checked: accessOf(agent.may) === access, run: () => { const now = agentOf(id); if (now) changeAgent(id, { may: { ...now.may, ...access.may } }) } })), '-', ...RIGHTS.filter(({ right }) => right !== 'write' && right !== 'run').map(({ right, icon, text }): Item => ({ label: text, icon, checked: agent.may[right], run: () => { const now = agentOf(id); if (now) changeAgent(id, { may: { ...now.may, [right]: !now.may[right] } }) } }))] },
@@ -116,6 +119,14 @@ export function nodeItems(id: Id): { title: string; items: Item[] } {
     { label: 'Open it', icon: kindOf(file.mime), run: () => void go('shared', { file: file.id }) },
     ...nodeCommon([id]), '-',
     { label: 'Take off the canvas', icon: 'trash', danger: true, keys: 'Del', run: () => void remove([id]) },
+  ] }
+  const tab = get().tabs.find(({ owner }) => `page-${owner}` === id)
+  if (tab) return { title: tab.title || 'A page', items: [
+    { label: tab.taken ? 'Hand it back' : 'Take control', icon: 'pointer', run: () => take(tab.owner, !tab.taken) },
+    { label: 'Load it again', icon: 'reload', run: () => step(tab.owner, 'reload') },
+    { label: 'Open it large', icon: 'full', run: () => void go('browser', { watched: tab.owner }) },
+    ...nodeCommon([id]), '-',
+    { label: 'Close the page', icon: 'trash', danger: true, keys: 'Del', disabled: !!nodeOf(id)?.locked, run: () => close(tab.owner) },
   ] }
   const task = get().tasks.find((each) => `task-${each.id}` === id)
   if (task) return { title: task.title, items: [...taskItems(task.id).items.slice(0, -2), { label: 'Duplicate', icon: 'copy', keys: mod('D'), run: () => copy([id]) }, ...nodeCommon([id]), ...taskItems(task.id).items.slice(-2)] }

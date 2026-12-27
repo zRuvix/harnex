@@ -186,7 +186,10 @@ class Board {
     this.stir()
     this.show(id)
     return new Promise<void>((resolve) => {
-      this.builds.push({ id, box: { x: node.x, y: node.y, w: node.w, h: node.h }, color: agentOf(id)?.color ?? '#ffffff', start: this.now, out, resolve: () => { this.hidden.delete(id); if (!out) this.show(id); this.stirred = true; resolve() } })
+      const build = { id, box: { x: node.x, y: node.y, w: node.w, h: node.h }, color: agentOf(node.kind === 'page' ? id.slice(5) : id)?.color ?? '#ffffff', start: this.now, out, resolve: () => { this.hidden.delete(id); if (!out) this.show(id); this.stirred = true; resolve() } }
+      this.builds.push(build)
+      // Where frames are rare it would take many seconds. Nobody waits that long to see it.
+      setTimeout(() => { if (!this.builds.includes(build)) return; this.builds = this.builds.filter((each) => each !== build); build.resolve(); this.stir() }, 2 * (BUILD_MS + CELL_MS))
     })
   }
 
@@ -382,6 +385,16 @@ class Board {
       const ends = grown < 1 ? [found.points[0]] : [found.points[0], found.points[found.points.length - 1]]
       paint.fillStyle = paint.strokeStyle
       for (const end of ends) { paint.beginPath(); paint.roundRect(end.x - 4, end.y - 4, 8, 8, 2.5); paint.fill() }
+    }
+    // A page hangs on whoever opened it. Nothing goes over this one, so it is only dashes.
+    for (const node of get().nodes) {
+      const owner = node.kind === 'page' ? nodeOf(node.id.slice(5)) : undefined
+      if (!owner || this.hidden.has(node.id) || this.hidden.has(owner.id)) continue
+      paint.strokeStyle = agentOf(owner.id)?.color ?? '#555555'
+      paint.lineWidth = thin
+      paint.setLineDash([5, 6])
+      this.line(paint, way(owner, node, get().wireStyle))
+      paint.setLineDash([])
     }
     for (const id of this.drawn.keys()) if (!wires.some((wire) => wire.id === id)) this.drawn.delete(id)
 

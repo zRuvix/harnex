@@ -1,23 +1,25 @@
 /** Where the person writes, with everything that decides how it is answered right under it. */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ACCESS, accessOf, type Agent, type Id, type Rights } from '../crew'
-import { harnessOf, type Opt } from '../data/harnesses'
+import { harnessOf, nameFor, turn, type Opt } from '../data/harnesses'
 import { Icon } from '../icons'
 import { shareItems } from '../menus'
 import { addFiles } from '../shelf'
 import { agentOf, changeAgent, useStore } from '../store'
+import { warmAgent } from '../live/warm'
 import { stop, tell } from '../story'
-import { Bare, openAt } from './Bars'
+import { Bare } from './Bars'
 import type { Item } from './Menu'
+import { Key, menuUnder } from './Ui'
 import { isPicture, kindOf } from './Picture'
 
 /** What was typed and not sent yet stays with its chat. */
 const drafts = new Map<string, { text: string; clips: number[] }>()
 
-interface FieldProps { draft: string; placeholder: string; label: string; keys: ReactNode; end?: ReactNode; big?: boolean; focus?: boolean; onSend: (text: string, clips: number[]) => void; ready?: boolean }
+interface FieldProps { draft: string; placeholder: string; label: string; keys: ReactNode; end?: ReactNode; big?: boolean; focus?: boolean; onSend: (text: string, clips: number[]) => void; /** The first letter was typed. */ onBegin?: () => void; ready?: boolean }
 
 /** Grows with what is typed. Enter sends, Shift and Enter begins a new line. */
-export function Field({ draft, placeholder, label, keys, end, big, focus, onSend, ready = true }: FieldProps) {
+export function Field({ draft, placeholder, label, keys, end, big, focus, onSend, onBegin, ready = true }: FieldProps) {
   const [text, setText] = useState(drafts.get(draft)?.text ?? '')
   const [clips, setClips] = useState<number[]>(drafts.get(draft)?.clips ?? [])
   const [over, setOver] = useState(false)
@@ -27,7 +29,12 @@ export function Field({ draft, placeholder, label, keys, end, big, focus, onSend
   useEffect(() => { drafts.set(draft, { text, clips }) }, [draft, text, clips])
   useLayoutEffect(() => { const element = field.current!; element.style.height = '0'; element.style.height = `${Math.min(element.scrollHeight, innerHeight * 0.4)}px` }, [text])
   useEffect(() => {
-    const onCompose = () => field.current?.focus()
+    const onCompose = (event?: Event) => {
+      // Words to begin with come along when an idea was pressed.
+      const words: unknown = event instanceof CustomEvent ? event.detail : null
+      if (typeof words === 'string') setText(words)
+      field.current?.focus()
+    }
     if (focus && matchMedia('(hover: hover)').matches) onCompose()
     addEventListener('compose', onCompose)
     return () => removeEventListener('compose', onCompose)
@@ -44,7 +51,7 @@ export function Field({ draft, placeholder, label, keys, end, big, focus, onSend
     <form className="compose" data-ui data-big={big} data-over={over} onSubmit={(event) => { event.preventDefault(); send() }} onPointerDown={(event) => { if (event.target === event.currentTarget) { event.preventDefault(); field.current?.focus() } }}
       onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)} onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); clip(event.dataTransfer.files) } setOver(false) }}>
       {clips.length > 0 && <div className="clips">{clips.map((id) => { const file = files?.find((each) => each.id === id); return file && <button key={id} type="button" className="clip" title={`${file.name}. Press to leave it out`} aria-label={`Leave out ${file.name}`} onClick={() => setClips((now) => now.filter((each) => each !== id))}>{isPicture(file) ? <img src={file.src} alt="" /> : <Icon name={kindOf(file.mime)} size={19} />}<span>{file.name}</span><Icon name="close" size={13} /></button> })}</div>}
-      <textarea ref={field} rows={1} value={text} placeholder={placeholder} aria-label={label} maxLength={60_000} onChange={(event) => setText(event.target.value)}
+      <textarea ref={field} rows={1} value={text} placeholder={placeholder} aria-label={label} maxLength={60_000} onChange={(event) => { if (!text) onBegin?.(); setText(event.target.value) }}
         onPaste={(event) => { if (event.clipboardData.files.length) { event.preventDefault(); clip(event.clipboardData.files) } }}
         onKeyDown={(event) => {
           // What is typed is not for the canvas. Find and New chat still work from here.
@@ -66,7 +73,7 @@ export function Field({ draft, placeholder, label, keys, end, big, focus, onSend
 
 /** A choice that shows what is chosen. */
 export function Pick({ icon, name, title, items, label, short }: { /** Only its icon, where there is little room. */ short?: boolean;  icon?: Parameters<typeof Icon>[0]['name']; name: string; title: string; items: () => Item[]; label: string }) {
-  return <button type="button" className="pick-key" data-short={short} aria-haspopup="menu" aria-label={`${label}: ${name}`} title={label} onClick={(event) => openAt(event.currentTarget, items(), title, true)}>{icon && <Icon name={icon} size={16} />}<span>{name}</span><Icon name="down" size={11} /></button>
+  return <button type="button" className="pick-key" data-short={short} aria-haspopup="menu" aria-label={`${label}: ${name}`} title={label} onClick={(event) => menuUnder(event.currentTarget, { items: items(), title })}>{icon && <Icon name={icon} size={16} />}<span>{name}</span><Icon name="down" size={11} /></button>
 }
 
 type Settings = Pick<Agent, 'may' | 'options'>
@@ -88,10 +95,14 @@ export function How({ app, now, onChange }: { app?: string; now: Settings; onCha
 export function Composer({ id, focus }: { id: Id; focus?: boolean }) {
   const agent = useStore((state) => state.agents.find((each) => each.id === id))
   const busy = useStore((state) => ['work', 'talk', 'waking', 'ask'].includes(state.mood[id] ?? ''))
+  // Its program gets ready while the person reads and types. Chats that are only passed by do not count.
+  useEffect(() => { const wait = setTimeout(() => warmAgent(id), 350); return () => clearTimeout(wait) }, [id])
+  const off = useStore(() => !!harnessOf(agent?.app)?.setup.off)
   if (!agent) return null
-  return <Field key={id} draft={id} focus={focus} placeholder={busy ? `Say more to ${agent.name}. It reads it next` : `Ask ${agent.name} for something`} label={`To ${agent.name}`} onSend={(text, clips) => void tell(id, text, clips)}
+  if (off) return <div className="turned-off" role="status"><Icon name={agent.icon} size={20} /><span>{nameFor(agent.app!)} is turned off, so {agent.name} waits.</span><Key main onClick={() => void turn(agent.app!, true)}>Turn it on</Key></div>
+  return <Field key={id} onBegin={() => warmAgent(id)} draft={id} focus={focus} placeholder={busy ? `Say more to ${agent.name}. It reads it next` : `Ask ${agent.name} for something`} label={`To ${agent.name}`} onSend={(text, clips) => void tell(id, text, clips)}
     keys={<>
-      <button type="button" className="bare" aria-label="Share with the others" title="Share with the others" aria-haspopup="menu" onClick={(event) => openAt(event.currentTarget, shareItems(id), 'Share', true)}><Icon name="swap" size={20} /></button>
+      <button type="button" className="bare" aria-label="Share with the others" title="Share with the others" aria-haspopup="menu" onClick={(event) => menuUnder(event.currentTarget, { items: shareItems(id), title: 'Share' })}><Icon name="swap" size={20} /></button>
       <How app={agent.app} now={agent} onChange={(change) => { if (agentOf(id)) changeAgent(id, change) }} />
     </>}
     end={busy && <button type="button" className="send stop" aria-label="Stop" title="Stop what it is doing" onClick={() => stop(id)}><Icon name="stop" size={17} /></button>} />

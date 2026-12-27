@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Agent } from '../crew'
 import { SPANS, thousands, useUsage, type Span } from '../data/usage'
+import { NEARLY, iconOf, loadLimits, nameFor, usedOf } from '../data/harnesses'
 import { link } from '../live/link'
 import { hold } from '../actions'
 import { calm } from '../fx'
 import { Icon } from '../icons'
 import { Bare } from '../parts/Bars'
-import { Choice, Key, Name, Toggle, tint } from '../parts/Ui'
+import { Choice, Dots, Key, Name, Toggle, tint } from '../parts/Ui'
 import { changeAgent, set, useStore } from '../store'
 import { chat, go } from '../desk'
 
@@ -45,12 +46,44 @@ export function Usage() {
           {all.map(({ agent, values }, i) => <DotChart key={agent.id} agent={agent} values={values} span={span} dot={dot} across={across} over={over} onOver={setOver} last={i === all.length - 1} />)}
         </div>
       )}
+      <Plans />
       <h2 className="part-head">Limits for a day</h2>
       <div className="right" data-on={stop}><Icon name="pause" size={20} /><span>Pause an agent when it reaches its limit</span><Toggle on={stop} label="Pause an agent when it reaches its limit" onChange={(on) => set({ stopAtLimit: on })} /></div>
       <ul className="limits">{agents.map((agent) => <Limit key={agent.id} agent={agent} today={usage.today(agent.id)} />)}</ul>
       {!agents.length && <p className="none">Nobody is connected, so nothing is used. <button type="button" className="text-key" onClick={() => void go('start')}>Add somebody</button></p>}
     </div>
   )
+}
+
+/** What is left of what the person pays for, as the programs say it. */
+function Plans() {
+  const harnesses = useStore((state) => state.harnesses)
+  const [looks, setLooks] = useState(true)
+  const some = harnesses.length > 0
+  useEffect(() => { if (!some) return; let here = true; void loadLimits().finally(() => { if (here) setLooks(false) }); return () => { here = false } }, [some])
+  const all = harnesses.filter(({ told, plan }) => told?.account?.signedIn !== false && plan?.limits.length)
+  if (!link.on || (!all.length && !looks)) return null
+  return <>
+    <h2 className="part-head">Your plans</h2>
+    {!all.length && <p className="soft">Looking…</p>}
+    <ul className="plans">{all.map(({ id, told, plan }) => (
+      <li key={id}>
+        <span className="plan-of"><Icon name={iconOf(id)} size={20} /><b>{nameFor(id)}</b><small>{told?.account?.plan}</small></span>
+        <span className="plan-in">{plan!.limits.map((limit) => { const used = Math.round(usedOf(limit)); return (
+          <span key={limit.name} className="plan-one" data-full={used >= NEARLY} title={told?.account?.who}>
+            <b>{limit.name}</b><Dots part={used / 100} count={20} /><span>{used}% used</span><small>{resets(limit)}</small>
+          </span>) })}</span>
+      </li>
+    ))}</ul>
+  </>
+}
+function resets({ resets, when }: { resets: number | null; when: string }) {
+  if (!resets) return when && `Starts again ${when}`
+  const minutes = Math.round((resets - Date.now()) / 60_000)
+  if (minutes <= 0) return 'Just started again'
+  if (minutes < 60) return `Starts again in ${minutes} min`
+  if (minutes < 24 * 60) return `Starts again in ${Math.floor(minutes / 60)} h ${minutes % 60} min`
+  return `Starts again ${new Date(resets).toLocaleString('en', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`
 }
 
 function DotChart({ agent, values, span, dot, across, over, onOver, last }: { agent: Agent; values: number[]; span: Span; dot: number; across: number; over: number | null; onOver: (index: number | null) => void; last: boolean }) {

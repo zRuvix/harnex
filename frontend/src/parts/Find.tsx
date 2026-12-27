@@ -1,4 +1,6 @@
 /** One field that finds everything: pages, agents, tasks, projects, and what can be done. */
+import { showPlans } from './Plans'
+import { openTerm, toggleDrawer } from '../terms'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { pick, tidy } from '../actions'
 import { lookAt } from '../canvas/Canvas'
@@ -22,9 +24,11 @@ function all(): Hit[] {
     ...(project ? PAGES : []).map(({ page, name, icon }): Hit => ({ name, kind: 'Page', icon, run: () => void go(page) })),
     { name: 'Settings', kind: 'Page', icon: 'gear', run: () => void go('settings') },
     ...(project ? [{ name: paused ? 'Let everyone go on' : 'Pause everyone', kind: 'Do it now', icon: (paused ? 'play' : 'pause') as IconName, run: () => set({ paused: !paused }) }] : []),
-    { name: 'New project', kind: 'Do it now', icon: 'plus', run: () => void go('new') },
+    { name: 'Open a project', kind: 'Do it now', icon: 'plus', run: () => void go('new') },
     ...(project ? [{ name: 'New chat', kind: 'Do it now', icon: 'plus' as const, run: () => void go('start') }] : []),
+    { name: 'New terminal', kind: 'Do it now', icon: 'terminal', run: () => void openTerm() },
     { name: 'Usage', kind: 'Page', icon: 'chart', run: () => void go('usage') },
+    { name: 'Your plans', kind: 'Page', icon: 'speed', run: showPlans },
     ...FOUND.filter(({ missing }) => !missing).map((found): Hit => ({ name: `Settings of ${found.app}`, kind: 'Program', icon: found.icon, run: () => void go('settings', { part: 'programs', program: found.id }) })),
     ...(project ? [{ name: 'Tidy up the canvas', kind: 'Do it now', icon: 'sort' as const, run: () => void go('canvas').then(tidy) }] : []),
     ...tasks.map((task): Hit => ({ name: task.title, kind: task.done >= 1 ? 'Finished task' : 'Task', icon: 'tasks', run: () => void go('tasks', { task: task.id }) })),
@@ -52,6 +56,7 @@ export function Find() {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); set({ find: !get().find, menu: null, needs: false }) }
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'b') { event.preventDefault(); set({ list: !get().list }) }
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'j' && get().project) { event.preventDefault(); void go('start') }
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'Backquote') { event.preventDefault(); toggleDrawer() }
       const page = event.altKey && !event.ctrlKey && /^Digit[1-6]$/.test(event.code) ? PAGES[Number(event.code.slice(5)) - 1] : undefined
       if (page && get().project) { event.preventDefault(); void go(page.page) }
     }

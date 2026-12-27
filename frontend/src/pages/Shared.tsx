@@ -7,40 +7,44 @@ import { crumble } from '../fx'
 import { Icon } from '../icons'
 import { Bare } from '../parts/Bars'
 import { isPicture, kindOf, sizeOf } from '../parts/Picture'
+import { link } from '../live/link'
+import { Tree } from './Tree'
 import { Choice, Key, Name, menuAt, tint } from '../parts/Ui'
 import { addFiles, readWords, removeFile, writeFact } from '../shelf'
 import { anyOf, get, nameOf, set, useStore, type Fact, type SharedFile } from '../store'
 import { share } from '../story'
 
-/** Everything agents made and gave to each other, and what all of them know. */
+/** The files of the project, what agents gave to each other, and what all of them know. */
 export function Shared() {
   const files = useStore((state) => state.files)
   const facts = useStore((state) => state.facts)
   const agents = useStore((state) => state.agents)
   const wanted = useStore((state) => state.file)
-  const [view, setView] = useState<'files' | 'facts'>('files')
+  const place = useStore((state) => state.place)
+  const [view, setView] = useState<'tree' | 'files' | 'facts'>(link.on && wanted === null ? 'tree' : 'files')
   const [only, setOnly] = useState<Id | null>(null)
   const [find, setFind] = useState('')
   const [drop, setDrop] = useState<Id | 'shelf' | null>(null)
   const choose = useRef<HTMLInputElement>(null)
   useEffect(() => { if (wanted !== null) setView('files') }, [wanted])
+  useEffect(() => { if (place) setView('tree') }, [place])
   const words = find.trim().toLowerCase()
   const shown = files.filter((file) => (!words || `${file.name} ${file.note}`.toLowerCase().includes(words)) && (!only || file.by === only || file.to.includes(only))).toReversed()
   const open = files.find(({ id }) => id === wanted)
   const over = (event: DragEvent) => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); setDrop((event.target as Element).closest<HTMLElement>('[data-lane]')?.dataset.lane ?? 'shelf') }
   return (
-    <div className="page tasks-page shared-page" data-open={!!open && view === 'files'} onDragOver={over} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDrop(null) }} onDrop={(event) => { event.preventDefault(); void addFiles(event.dataTransfer.files, drop && drop !== 'shelf' ? drop : undefined); setDrop(null) }}>
+    <div className="page tasks-page shared-page" data-open={!!open && view === 'files'} onDragOver={over} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDrop(null) }} onDrop={(event) => { event.preventDefault(); void addFiles(event.dataTransfer.files, drop && drop !== 'shelf' ? drop : undefined); setDrop(null); setView('files') }}>
       <section className="board">
         <header className="page-head">
           <h1>Files</h1>
-          <Choice label="What to show" value={view} onChange={setView} options={[{ value: 'files', name: 'Files', icon: 'picture' }, { value: 'facts', name: 'What everyone knows', icon: 'bulb' }]} />
-          {view === 'files' && <>
+          <Choice label="What to show" value={view} onChange={setView} options={[...(link.on ? [{ value: 'tree' as const, name: 'Project', icon: 'folder' as const }] : []), { value: 'files', name: 'Shared', icon: 'picture' }, { value: 'facts', name: 'What everyone knows', icon: 'bulb' }]} />
+          {view !== 'facts' && <>
             <label className="find-in"><Icon name="search" size={17} /><input value={find} placeholder="Find a file" aria-label="Find a file" onChange={(event) => setFind(event.target.value)} /></label>
-            <Key icon="plus" onClick={() => choose.current?.click()}>Add a file</Key>
+            {view === 'files' && <Key icon="plus" onClick={() => choose.current?.click()}>Add a file</Key>}
             <input ref={choose} type="file" multiple hidden onChange={(event) => { void addFiles([...event.target.files ?? []]); event.target.value = '' }} />
           </>}
         </header>
-        {view === 'facts' ? <Facts facts={facts} /> : <>
+        {view === 'tree' ? <Tree find={find} /> : view === 'facts' ? <Facts facts={facts} /> : <>
           <Dock agents={agents} files={files} only={only} drop={drop} onOnly={setOnly} />
           <div className="shelf" data-drop={drop === 'shelf'}>
             {shown.map((file) => <Tile key={file.id} file={file} open={file.id === wanted} />)}

@@ -8,8 +8,10 @@ import { go } from '../desk'
 import { Icon, type IconName } from '../icons'
 import { agentItems, mod, viewItems } from '../menus'
 import { canRedo, canUndo, get, redo, set, undo, useStore, type Page } from '../store'
+import { toggleDrawer } from '../terms'
 import type { Item } from './Menu'
 import { NeedsKey } from './Needs'
+import { PlanKey } from './Plans'
 import { menuUnder } from './Ui'
 
 interface BareProps { icon: IconName; label: string; keys?: string; size?: number; on?: boolean; disabled?: boolean; menu?: boolean; onClick: (event: React.MouseEvent<HTMLButtonElement>) => void }
@@ -19,22 +21,22 @@ export function Bare({ icon, label, keys, size = 22, on, disabled, menu, onClick
   return <button type="button" className="bare" aria-label={label} title={keys ? `${label} (${keys})` : label} aria-pressed={on} aria-haspopup={menu ? 'menu' : undefined} disabled={disabled} onClick={onClick}><Icon name={icon} size={size} /></button>
 }
 
-/** Beside a button, or over it when it is at the bottom. */
-export const openAt = (element: Element, items: Item[], title?: string, up = false) => {
+/** Beside a button, for the bar at the edge. */
+export const openAt = (element: Element, items: Item[], title?: string) => {
   const box = element.getBoundingClientRect()
-  set({ menu: up ? { x: box.left, y: innerHeight, items, title } : { x: box.right + 10, y: box.top - 8, items, title } })
+  set({ menu: { x: box.right + 10, y: box.top - 8, items, title } })
 }
 
 /** What a project has besides its chats. */
 export const PAGES: { page: Page; name: string; icon: IconName }[] = [
   { page: 'chat', name: 'Chat', icon: 'chat' },
   { page: 'canvas', name: 'Canvas', icon: 'sort' },
-  { page: 'shared', name: 'Files', icon: 'picture' },
+  { page: 'shared', name: 'Files', icon: 'folder' },
   { page: 'browser', name: 'Browser', icon: 'globe' },
   { page: 'review', name: 'Changes', icon: 'review' },
   { page: 'tasks', name: 'Tasks', icon: 'tasks' },
 ]
-const REST: Partial<Record<Page, string>> = { home: 'Projects', settings: 'Settings', new: 'New project', start: 'New chat', usage: 'Usage' }
+const REST: Partial<Record<Page, string>> = { home: 'Projects', settings: 'Settings', new: 'Open a project', start: 'New chat', usage: 'Usage' }
 
 /** On a phone, every page is behind one button. */
 const pageItems = (): Item[] => PAGES.map(({ page, name, icon }): Item => ({ label: name, icon, checked: get().page === page, run: () => void go(page) }))
@@ -46,6 +48,7 @@ export function Top() {
   const panel = useStore((state) => state.panel)
   const side = useStore((state) => state.side)
   const list = useStore((state) => state.list)
+  const drawer = useStore((state) => state.drawer)
   const open = useStore((state) => (state.tell.change ? state.changes.filter(({ state }) => state === 'open').length : 0))
   const taken = useStore((state) => state.tabs.some((tab) => tab.taken))
   const live = useStore((state) => state.tabs.some((tab) => tab.busy && !tab.taken))
@@ -59,8 +62,10 @@ export function Top() {
         {PAGES.map((each) => <button key={each.page} type="button" aria-current={page === each.page || (page === 'start' && each.page === 'chat') ? 'page' : undefined} onClick={() => void go(each.page)}>{each.name}{each.page === 'review' && open > 0 && <b>{open}</b>}{each.page === 'browser' && (taken ? <b>You</b> : live && <i className="live" aria-label="In use" />)}</button>)}
       </nav>}
       <span className="top-space" />
+      {!list && <PlanKey />}
       {page === 'canvas' && <Zoom />}
       {project && <Bare icon={paused ? 'play' : 'pause'} label={paused ? 'Let everyone go on' : 'Pause everyone'} on={paused} size={20} onClick={() => set({ paused: !paused })} />}
+      <Bare icon="terminal" label={drawer ? 'Put the terminals away' : 'Terminal'} keys={mod('`')} on={drawer} size={20} onClick={toggleDrawer} />
       <NeedsKey />
       {page === 'canvas' && <Bare icon="panel" label={panel ? 'Hide the chat' : 'Show the chat'} keys="B" on={panel} size={20} onClick={() => set({ panel: !panel })} />}
       {page === 'chat' && <Bare icon="panel" label={side ? 'Hide the details' : 'Show the details'} on={side} size={20} onClick={() => set({ side: !side })} />}

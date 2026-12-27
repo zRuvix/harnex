@@ -9,6 +9,7 @@ import { sfx } from './sound'
 import { drop, free, stepsFor } from './story'
 import { act, at as here, leaving } from './live/sync'
 import { link } from './live/link'
+import { close } from './tabs'
 import { newTask as liveTask, titled } from './live/story'
 
 export const onGrid = (value: number) => (get().snap ? Math.round(value / GRID) * GRID : Math.round(value))
@@ -20,7 +21,7 @@ export function pick(ids: Id[]) {
 }
 
 /** A place where nothing is yet, as near as can be. */
-function clear(x: number, y: number, w: number, h: number) {
+export function clear(x: number, y: number, w: number, h: number) {
   const hits = (x: number, y: number) => get().nodes.some((node) => x < node.x + node.w + 24 && x + w + 24 > node.x && y < node.y + node.h + 24 && y + h + 24 > node.y)
   for (let ring = 0; ring < 14; ring++) for (let i = -ring; i <= ring; i++) for (const [dx, dy] of [[ring, i], [i, ring], [-ring, i], [i, -ring]]) if (!hits(x + dx * 96, y + dy * 96)) return { x: onGrid(x + dx * 96), y: onGrid(y + dy * 96) }
   return { x: onGrid(x), y: onGrid(y) }
@@ -111,7 +112,9 @@ const warned = new Set<Id>()
 export async function remove(ids = get().picked) {
   const wire = get().wire
   if (!ids.length && wire) { cut(wire); return }
-  const gone = ids.filter((id) => nodeOf(id) && !nodeOf(id)!.locked)
+  // A page goes from the canvas when it is closed, see `canvas/pages.ts`.
+  for (const id of ids) if (nodeOf(id)?.kind === 'page' && !nodeOf(id)!.locked) close(id.slice(5))
+  const gone = ids.filter((id) => nodeOf(id) && !nodeOf(id)!.locked && nodeOf(id)!.kind !== 'page')
   if (!gone.length) return
   // Its own copy goes with it, and everything in there that nobody has kept.
   const unseen = link.on ? gone.find((id) => !warned.has(id) && get().changes.some(({ by, state }) => by === id && state === 'open')) : undefined

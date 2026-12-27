@@ -1,0 +1,12 @@
+.app[data-drawer='true'] { grid-template-rows: 52px minmax(0, 1fr) auto !important; }
+.app[data-drawer='true'] > .page { grid-row-end: 3; }
+.drawer { position: relative; z-index: 8; display: flex; grid-area: 3 / 2 / 4 / -1; flex-direction: column; min-width: 0; min-height: 0; margin-top: 10px; overflow: clip; border-radius: calc(20px * var(--k)); background: #0d0d0d; }
+.drawer-edge { position: absolute; z-index: 2; top: 0; right: 0; left: 0; height: 9px; cursor: ns-resize; touch-action: none; } .drawer-edge:hover, .drawer-edge:focus-visible { background: linear-gradient(#fff 0 2px, transparent 2px); outline: none; }
+.drawer > header { display: flex; flex: none; align-items: center; height: 48px; padding: 6px 8px 0 10px; } .drawer > header .bare { flex: none; width: 34px; height: 34px; }
+.drawer-tabs { display: flex; gap: 3px; min-width: 0; overflow: auto hidden; scrollbar-width: none; } .drawer-tabs > span { display: flex; flex: none; align-items: center; height: 34px; border-radius: calc(10px * var(--k)); color: #9b9b9b; } .drawer-tabs > span:hover { color: var(--ink); background: #1a1a1a; } .drawer-tabs > [data-on='true'] { color: var(--ink); background: #262626; }
+.drawer-tabs [role='tab'] { display: flex; align-items: center; gap: 8px; height: 100%; padding: 0 4px 0 11px; font-size: 14.5px; font-weight: 550; white-space: nowrap; } .drawer-tabs small { color: var(--soft); } .drawer-close { display: grid; place-items: center; width: 27px; height: 100%; color: #7d7d7d; } .drawer-close:hover { color: var(--ink); }
+.drawer-screen { flex: 1; min-height: 0; margin: 4px 6px 8px 16px; user-select: text; } .drawer-screen .xterm { height: 100%; } .drawer-screen .xterm-viewport { background: transparent !important; } 
+.drawer-screen .xterm-viewport { scrollbar-width: none; } .drawer-screen .scrollbar { display: none !important; }
+.drawer-ended { display: flex; flex: none; gap: 12px; padding: 0 16px 12px; color: var(--soft); }
+.drawer > .none { padding: 18px 20px; }
+@media (max-width: 900px) { .drawer { grid-area: 3 / 2; margin-top: 0; border-radius: 0; border-top: 1px solid #242424; } }

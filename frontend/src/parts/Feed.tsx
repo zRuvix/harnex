@@ -7,6 +7,7 @@ import { Icon, type IconName } from '../icons'
 import { agentOf, anyOf, helpersOf, nameOf, useSame, useStore, type Helper, type Line, type Talk } from '../store'
 import { Answers } from './Answers'
 import { HelperRow } from './Helpers'
+import { Media, seenAs } from './Look'
 import { Shared } from './Picture'
 import { Nine } from './Nine'
 import { Copy, Words } from './Words'
@@ -49,7 +50,9 @@ export function Feed({ id, slim }: { id: Id; slim?: boolean }) {
     const element = box.current!
     let low = true
     const down = () => { element.scrollTop = element.scrollHeight }
-    const onScroll = () => { low = element.scrollHeight - element.scrollTop - element.clientHeight < 90; setUp(!low) }
+    let last = 0
+    // Only going up leaves the newest. A picture that arrives late makes the chat longer, and that is nobody's wish.
+    const onScroll = () => { const top = element.scrollTop; if (element.scrollHeight - top - element.clientHeight < 90) low = true; else if (top < last - 1) low = false; last = top; setUp(!low) }
     element.addEventListener('scroll', onScroll, { passive: true })
     const watch = new ResizeObserver(() => { if (low) down() })
     watch.observe(inner.current!)
@@ -66,7 +69,7 @@ export function Feed({ id, slim }: { id: Id; slim?: boolean }) {
         <div ref={inner} className="feed-in">
           {!parts.length && <Hello id={id} />}
           {parts.map((part, i) => part.kind === 'steps' ? <Steps key={part.key} lines={part.lines} live={busy && i === parts.length - 1} />
-            : part.kind === 'said' ? <div key={part.key} className="said"><Words text={part.text} /></div>
+            : part.kind === 'said' ? <div key={part.key} className="said"><Words text={part.text} by={id} /></div>
             : part.kind === 'helpers' ? <Helpers key={part.key} agent={id} ids={part.ids} />
             : <One key={part.key} talk={part.talk} id={id} />)}
           <Now id={id} busy={busy} />
@@ -94,14 +97,14 @@ const One = memo(function One({ talk, id }: { talk: Talk; id: Id }) {
     </div>
   )
   if (to === YOU && talk.kind === 'say') return (
-    <div className="theirs"><Words text={talk.text} /><footer><span>{ago(talk.at ?? 0)}</span><Copy text={talk.text} label="Copy" /></footer></div>
+    <div className="theirs"><Words text={talk.text} by={from} /><footer><span>{ago(talk.at ?? 0)}</span><Copy text={talk.text} label="Copy" /></footer></div>
   )
   // Between two agents: who it is with, and what it was.
   const other = from === id ? to : from
   return (
     <div className="across">
       <button type="button" className="across-who" disabled={!agentOf(other)} onClick={() => chat(other)}>{other === YOU ? <b>For you</b> : <>{from === id ? 'To' : 'From'}<Icon name={anyOf(other)?.icon ?? 'cpu'} size={16} /><b>{nameOf(other)}</b></>}</button>
-      {talk.kind === 'hand' ? <Slip title={talk.title} task={talk.task} /> : talk.text && <Words text={talk.text} />}
+      {talk.kind === 'hand' ? <Slip title={talk.title} task={talk.task} /> : talk.text && <Words text={talk.text} by={from === YOU ? undefined : from} />}
       {talk.kind === 'share' && <Shared id={talk.file} name={talk.name} mime={talk.mime} />}
     </div>
   )
@@ -144,7 +147,7 @@ function Now({ id, busy }: { id: Id; busy: boolean }) {
   if (!busy) from.current = 0
   else from.current ||= Date.now()
   return <>
-    {words && <div className="theirs" data-live><Words text={words} /></div>}
+    {words && <div className="theirs" data-live><Words text={words} by={id} /></div>}
     {busy && <p className="at-it"><Nine />{waking ? 'Starting' : words ? 'Writing' : 'Working'}<Since from={from.current} /></p>}
   </>
 }
@@ -163,13 +166,15 @@ function Changed({ id, busy }: { id: Id; busy: boolean }) {
   let more = 0
   let less = 0
   for (const { parts } of change.files) for (const { lines } of parts) for (const line of lines) { if (line[0] === '+') more++; else if (line[0] === '-') less++ }
-  return (
+  const seen = change.files.filter(({ path, how }) => how !== 'gone' && /picture|video/.test(seenAs(path) ?? '')).slice(0, 6)
+  return <>
+    {seen.length > 0 && <div className="thumbs">{seen.map(({ path }) => <Media key={`${path}${change.at}`} small path={path} by={id} />)}</div>}
     <button type="button" className="changed" onClick={() => void go('review', { change: change.id })}>
       <Icon name="review" size={19} />
       <span><b>{change.files.length} changed {change.files.length === 1 ? 'file' : 'files'}</b><small>{change.files.slice(0, 3).map(({ path }) => path.split('/').at(-1)).join(', ')}{change.files.length > 3 && ' and more'}</small></span>
       {more > 0 && <em>+{more}</em>}{less > 0 && <em data-less>−{less}</em>}
       <Icon name="right" size={14} />
     </button>
-  )
+  </>
 }
 

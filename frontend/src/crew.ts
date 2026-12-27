@@ -1,4 +1,4 @@
-/** The agents. Each one is a program people know, under its own name and logo, with a chat of its own. */
+/** The agents. Each one has a name of its own, the logo of the program it runs on, and a chat of its own. */
 import type { IconName } from './icons'
 
 export type Id = string
@@ -25,7 +25,7 @@ export const accessOf = (may: Rights) => (may.run && may.write ? ACCESS[2] : may
 
 export interface Agent {
   id: Id
-  /** What its program is called. A second one of the same gets a number. */
+  /** A short name like Comet or Onyx. The person can change it. */
   name: string
   /** What its chat is about. */
   title?: string
@@ -46,7 +46,7 @@ export interface Agent {
   options?: Record<string, string>
 }
 
-export interface Found { id: Id; app: string; icon: IconName; detail: string; /** Not on this computer. `detail` says how to get it. */ missing?: boolean; /** Makes pictures by itself. */ draws?: boolean }
+export interface Found { id: Id; app: string; icon: IconName; detail: string; /** Cannot be chosen: it is not on this computer, and `detail` says how to get it, or it is `off`. */ missing?: boolean; /** The person turned it off. */ off?: boolean; /** Makes pictures by itself. */ draws?: boolean }
 
 /** What can be connected, those on this computer first. Filled by the sample or by Harnex. */
 export const FOUND: Found[] = []
@@ -58,9 +58,23 @@ const COLORS: Record<string, string> = {
 }
 export const colorFor = (app: string) => COLORS[app.split('-')[0]] ?? '#e8e8e8'
 
+/** Stars, stones, plants and animals. Short, easy to tell apart, not names of people, and no words that come up at work. */
+const NAMES = ['Nova', 'Comet', 'Onyx', 'Falcon', 'Ember', 'Quartz', 'Nimbus', 'Lynx', 'Cobalt', 'Maple', 'Vega', 'Otter', 'Saffron', 'Titan', 'Raven', 'Topaz', 'Cedar', 'Quasar', 'Puma', 'Mango', 'Zephyr', 'Heron', 'Coral', 'Rigel', 'Bison', 'Juniper', 'Marble', 'Sirius', 'Badger', 'Pepper', 'Glacier', 'Koala', 'Pulsar', 'Velvet', 'Panda', 'Nebula', 'Walrus', 'Basil', 'Canyon', 'Orbit']
+/** What agents were called for a short while. */
+const PEOPLE = ['Maya', 'Leo', 'Nora', 'Arjun', 'Sofia', 'Theo', 'Priya', 'Oscar', 'Lena', 'Kenji', 'Zara', 'Felix', 'Amara', 'Hugo', 'Mina', 'Diego', 'Freya', 'Rohan', 'Clara', 'Omar', 'Yuki', 'Elias', 'Tara', 'Mateo', 'Ingrid', 'Kofi', 'Layla', 'Anton', 'Meera', 'Jonas', 'Aiko', 'Rafael', 'Selma', 'Samir', 'Bianca', 'Tariq', 'Greta', 'Nikhil', 'Esme', 'Lucas']
+/** A name nobody in the project has. Where it begins comes from the id, so that not every project has the same people. */
+export function nameOfNew(id: Id, taken: string[]) {
+  let at = 7
+  for (const letter of id) at = (at * 31 + letter.charCodeAt(0)) >>> 0
+  const all = NAMES.map((_, i) => NAMES[(at + i) % NAMES.length])
+  const free = all.find((name) => !taken.includes(name))
+  if (free) return free
+  for (let i = 2; ; i++) { const name = `${all[0]} ${i}`; if (!taken.includes(name)) return name }
+}
+/** Nobody chose its name: it is the one of its program, perhaps with a number, or one of those above. */
+export const unnamed = ({ name, runsOn }: Pick<Agent, 'name' | 'runsOn'>) => name === runsOn || PEOPLE.includes(name) || (name.startsWith(`${runsOn} `) && /^\d+$/.test(name.slice(runsOn.length + 1)))
+
 export function makeAgent(found: Pick<Found, 'id' | 'app' | 'icon'>, id: Id, taken: Pick<Agent, 'name'>[], more: Partial<Agent> = {}): Agent {
-  const names = taken.map(({ name }) => name)
-  let name = found.app
-  for (let i = 2; names.includes(name); i++) name = `${found.app} ${i}`
+  const name = nameOfNew(id, taken.map(({ name }) => name))
   return { id, name, app: found.id, runsOn: found.app, icon: found.icon, color: colorFor(found.id), may: { read: true, write: true, run: false, web: true, give: false }, held: false, ...more }
 }

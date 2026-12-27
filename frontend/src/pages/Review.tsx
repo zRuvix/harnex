@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { ago } from '../clock'
-import type { Change, Part } from '../data/changes'
+import type { Change, Changed, Part } from '../data/changes'
 import { calm, crumble } from '../fx'
 import { Icon } from '../icons'
 import { Bare } from '../parts/Bars'
 import { Key, Name, menuAt, tint } from '../parts/Ui'
 import { agentOf, anyOf, get, nameOf, set, useStore } from '../store'
 import { give, tell } from '../story'
-import { link } from '../live/link'
+import { ask, link } from '../live/link'
+import { filesFrom, type RawChange } from '../live/shape'
+import { Media, openPath } from '../parts/Look'
+import { plain } from '../parts/Words'
+import type { Harbor } from '../data/git'
+import { Code, dropNotes, wordsOf } from '../parts/Code'
+import { Ship, ShipRow, useHarbor } from './Ship'
 import { act, at as here } from '../live/sync'
 
 const edit = (id: string, change: (old: Change) => Change) => set(({ changes }) => ({ changes: changes.map((each) => (each.id === id ? change(each) : each)) }))
@@ -18,39 +24,60 @@ const count = (change: Change, sign: string) => partsOf(change).reduce((sum, { l
 
 /** Reads what agents changed, and says yes or no to every part of it. */
 export function Review() {
+  return link.on ? <WithShip /> : <Changes />
+}
+function WithShip() {
+  const [now, look] = useHarbor()
+  return <Changes now={now} look={look} />
+}
+function Changes({ now, look }: { now?: Harbor | null; look?: () => Promise<unknown> }) {
   const changes = useStore((state) => state.changes)
   const wanted = useStore((state) => state.change)
   const [reads, setReads] = useState(innerWidth > 900 || !!wanted)
   const open = changes.filter(({ state }) => state === 'open')
   const past = changes.filter(({ state }) => state !== 'open')
-  const change = changes.find(({ id }) => id === wanted) ?? open[0] ?? past[0]
+  const git = !!now?.git
+  const picked = changes.find(({ id }) => id === wanted)
+  // When nothing waits any more, what was kept goes on from here.
+  const ships = git && (wanted === 'ship' || (!picked && !open.length))
+  const change = picked ?? open[0] ?? past[0]
   const show = (id: string) => { set({ change: id }); setReads(true) }
-  if (!change) return <div className="page scroll"><h1>Review</h1><p className="none">Nothing to look at. What agents change shows up here before it stays.</p></div>
+  if (!change && !ships) return <div className="page scroll"><h1>Review</h1><p className="none">Nothing to look at. What agents change shows up here before it stays.</p></div>
   return (
     <div className="page review" data-reads={reads}>
       <nav className="chats" aria-label="Changes">
+        {git && <ShipRow now={now} on={ships} onOpen={() => show('ship')} />}
         <h2>To look at</h2>
-        {open.map((each) => <Row key={each.id} change={each} on={each.id === change.id} onOpen={show} />)}
+        {open.map((each) => <Row key={each.id} change={each} on={!ships && each.id === change?.id} onOpen={show} />)}
         {!open.length && <p className="none">You have seen everything.</p>}
         {past.length > 0 && <h2>Seen</h2>}
-        {past.map((each) => <Row key={each.id} change={each} on={each.id === change.id} onOpen={show} />)}
+        {past.map((each) => <Row key={each.id} change={each} on={!ships && each.id === change?.id} onOpen={show} />)}
       </nav>
-      <Reading key={change.id} change={change} onBack={() => setReads(false)} />
+      {ships ? <Ship now={now} look={look!} onBack={() => setReads(false)} /> : <Reading key={change.id} change={change} onBack={() => setReads(false)} />}
     </div>
   )
 }
 
 function Row({ change, on, onOpen }: { change: Change; on: boolean; onOpen: (id: string) => void }) {
   return (
-    <button type="button" className="chat chat-tall" aria-pressed={on} onClick={() => onOpen(change.id)} onContextMenu={(event) => menuAt(event, { title: change.title, items: [{ label: 'Look at it', icon: 'review', run: () => onOpen(change.id) }, { label: 'Keep all of it', icon: 'check', disabled: change.state !== 'open', run: () => keep(change) }] })}>
-      <span><b>{change.title}</b><small><Name id={change.by} size={15} />{change.state === 'open' ? ago(change.at) : change.state === 'kept' ? 'You kept it' : 'You sent it back'}</small></span>
-      <span className="plus-minus"><i>+{count(change, '+')}</i><s>-{count(change, '-')}</s></span>
+    <button type="button" className="chat chat-tall" aria-pressed={on} onClick={() => onOpen(change.id)} onContextMenu={(event) => menuAt(event, { title: change.title, items: [{ label: 'Look at it', icon: 'review', run: () => onOpen(change.id) }, { label: 'Keep all of it', icon: 'check', disabled: change.state !== 'open', run: () => keep(change) }, ...(canTurn(change) ? [{ label: change.state === 'kept' ? 'Undo keep' : 'Keep it again', icon: change.state === 'kept' ? 'undo' as const : 'check' as const, run: () => void turn(change) }] : [])] })}>
+      <span><b>{change.title}</b><small><Name id={change.by} size={15} />{change.state === 'open' ? ago(change.at) : SEEN[change.state]}</small></span>
+      {change.files.length > 0 && <span className="plus-minus"><i>+{count(change, '+')}</i><s>-{count(change, '-')}</s></span>}
     </button>
   )
 }
 
+const SEEN = { kept: 'You kept it', back: 'You sent it back', undone: 'You undid it' }
+/** What was kept can go out of the folder again, and what was undone can come back. */
+const canTurn = ({ state, wrote }: Change) => (state === 'kept' || state === 'undone') && !!wrote?.length
+async function turn(change: Change) {
+  const kept = change.state === 'kept'
+  if (link.on && !await act('POST', here(`/changes/${change.id}`), { do: kept ? 'undo' : 'again' })) return
+  edit(change.id, (old) => ({ ...old, state: kept ? 'undone' : 'kept' }))
+}
+
 /** To the next one that is still open. */
-const goOn = (id: string) => { const next = get().changes.find((each) => each.state === 'open' && each.id !== id); if (next) set({ change: next.id }) }
+const goOn = (id: string) => { const next = get().changes.find((each) => each.state === 'open' && each.id !== id); set({ change: next?.id ?? null }) }
 function keep(change: Change) {
   if (link.on) {
     const undo = partsOf(change).filter(({ choice }) => choice === 'undo').map(({ id }) => id)
@@ -59,18 +86,35 @@ function keep(change: Change) {
     return
   }
   chooseAll(change.id, 'keep')
-  edit(change.id, (old) => ({ ...old, state: 'kept' }))
+  edit(change.id, (old) => ({ ...old, state: 'kept', wrote: old.files.filter(({ parts }) => parts.some(({ choice }) => choice !== 'undo')) }))
   const undone = partsOf(get().changes.find(({ id }) => id === change.id)!).filter(({ choice }) => choice === 'undo')
   if (agentOf(change.by)) void tell(change.by, undone.length ? `I kept "${change.title}", but not this: ${undone.map(({ about }) => about.toLowerCase()).join(', ')}.` : `I kept "${change.title}". Thanks.`)
   goOn(change.id)
 }
 
-function Reading({ change, onBack }: { change: Change; onBack: () => void }) {
+/** What an agent said about it, in one piece. Its lists were put into one line. */
+const whyOf = (why: string) => plain(why).replace(/: - /g, ': ').replace(/ - (?=\p{Lu})/gu, ', ')
+
+function Reading({ change: raw, onBack }: { change: Change; onBack: () => void }) {
+  // What was decided already comes without its lines, so they are fetched to be read again.
+  const [later, setLater] = useState<Changed[] | null>(null)
+  const past = link.on && !raw.files.length && !!raw.wrote?.length
+  useEffect(() => {
+    if (!past) return
+    let on = true
+    ask<RawChange['files']>('GET', here(`/changes/${raw.id}`)).then((files) => { if (on) setLater(filesFrom(files)) }, () => {})
+    return () => { on = false }
+  }, [past, raw.id])
+  const change = past && later ? { ...raw, files: later } : raw
   const parts = partsOf(change)
   const [at, setAt] = useState(0)
   const [note, setNote] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const open = change.state === 'open'
+  const notes = useStore((state) => state.notes[change.id])
+  const count = notes?.length ?? 0
+  // It went on working meanwhile, and these lines are not there any more.
+  const lost = notes?.filter((each) => !parts.some(({ id }) => id === each.part)) ?? []
   const left = parts.filter(({ choice }) => !choice).length
   const now = parts[Math.min(at, parts.length - 1)]
   const see = (index: number) => { const next = Math.min(parts.length - 1, Math.max(0, index)); setAt(next); box.current?.querySelector(`[data-part="${parts[next].id}"]`)?.scrollIntoView({ block: 'nearest' }) }
@@ -96,26 +140,30 @@ function Reading({ change, onBack }: { change: Change; onBack: () => void }) {
     return () => removeEventListener('keydown', onKey)
   })
   const back = () => {
-    const text = note?.trim()
+    const text = [note?.trim(), count > 0 && wordsOf(notes)].filter(Boolean).join('\n\n')
     if (!text) return
     edit(change.id, (old) => ({ ...old, state: 'back' }))
     if (link.on) void act('POST', here(`/changes/${change.id}`), { do: 'back', text })
     else if (agentOf(change.by)) void give(change.by, text)
     setNote(null)
+    dropNotes(change.id)
     goOn(change.id)
   }
   return (
     <section className="reading diff" style={tint(anyOf(change.by)?.color ?? '#fff')}>
       <header>
         <Bare icon="back" label="All changes" size={20} onClick={onBack} />
-        <div><h1>{change.title}</h1><p>{change.why}</p>
+        <div><h1>{change.title}</h1><p>{whyOf(change.why)}</p>
           <p className="checks"><Name id={change.by} size={16} />{change.checks.map(({ name, ok }) => <span key={name} data-ok={ok}><Icon name={ok ? 'check' : 'close'} size={15} />{name}</span>)}</p></div>
       </header>
       <div className="diff-body">
         <div className="files" ref={box}>
+          {lost.length > 0 && <div className="notes-lost"><b>Your notes on lines that are different now</b>{lost.map((each) => <p key={each.id}><small>{each.path}, {each.place}</small>{each.text}</p>)}</div>}
+          {/* The lines are only there as long as there is something to decide. */}
+          {!change.files.length && change.wrote?.map(({ path }) => <article key={path}><h2><Icon name="file" size={17} />{path}</h2></article>)}
           {change.files.map((file) => (
             <article key={file.path}>
-              <h2><Icon name={file.how === 'gone' ? 'trash' : 'file'} size={17} />{file.path}{file.how === 'new' ? <small>New</small> : file.how === 'gone' ? <small>Goes away</small> : null}</h2>
+              <h2><Icon name={file.how === 'gone' ? 'trash' : 'file'} size={17} />{link.on && file.how !== 'gone' ? <button type="button" className="to-file" title="Open it in Files" onClick={() => openPath(file.path, open ? change.by : undefined)}>{file.path}</button> : file.path}{file.how === 'new' ? <small>New</small> : file.how === 'gone' ? <small>Goes away</small> : null}</h2>
               {file.parts.map((part) => {
                 const index = parts.indexOf(part)
                 return (
@@ -123,7 +171,8 @@ function Reading({ change, onBack }: { change: Change; onBack: () => void }) {
                     onContextMenu={(event) => menuAt(event, { title: part.about, items: [{ label: 'Keep it', icon: 'check', keys: 'Y', disabled: !open, checked: part.choice === 'keep', run: () => decide(part, 'keep') }, { label: 'Undo it', icon: 'undo', keys: 'X', disabled: !open, checked: part.choice === 'undo', run: () => decide(part, 'undo') }, { label: 'Ask about it', icon: 'chat', run: () => setNote(`About "${part.about.toLowerCase()}": `) }] })}>
                     <div className="part-head-row"><b>{part.about}</b>
                       {open ? <span className="keys"><Key icon="check" on={part.choice === 'keep'} onClick={() => decide(part, 'keep')}>Keep</Key><Key icon="undo" on={part.choice === 'undo'} onClick={() => decide(part, 'undo')}>Undo</Key></span> : part.choice && <small>{part.choice === 'keep' ? 'Kept' : 'Undone'}</small>}</div>
-                    {part.choice !== 'undo' && part.lines.length > 0 && <Code part={part} />}
+                    {part.choice !== 'undo' && file.binary && file.how !== 'gone' && <Media key={change.at} path={file.path} by={open ? change.by : undefined} />}
+                    {part.choice !== 'undo' && part.lines.length > 0 && <Code part={part} path={file.path} change={open ? change.id : undefined} />}
                   </div>
                 )
               })}
@@ -135,18 +184,27 @@ function Reading({ change, onBack }: { change: Change; onBack: () => void }) {
       {open && (
         <footer>
           {note === null ? <>
-            <small>{left ? `${left} of ${parts.length} ${parts.length === 1 ? 'part' : 'parts'} left. J and K move, Y keeps, X undoes.` : 'You went through every part.'}</small>
-            <Key icon="undo" onClick={() => setNote('')}>Send back</Key><Key main icon="check" onClick={() => keep(change)}>{left === parts.length ? 'Keep everything' : left ? 'Keep the rest' : 'Finish'}</Key>
+            <small>{left ? `${left} of ${parts.length} ${parts.length === 1 ? 'part' : 'parts'} left. J and K move, Y keeps, X undoes. Press + beside a line to write something to it.` : 'You went through every part.'}</small>
+            <Key icon="undo" onClick={() => setNote('')}>Send back</Key>{count > 0 && <Key main icon="send" onClick={back}>{count === 1 ? 'Send your note' : `Send ${count} notes`}</Key>}<Key main={!count} icon="check" onClick={() => keep(change)}>{left === parts.length ? 'Keep everything' : left ? 'Keep the rest' : 'Finish'}</Key>
           </> : <form onSubmit={(event) => { event.preventDefault(); back() }}><input className="field small" autoFocus value={note} maxLength={4000} placeholder={`What should ${nameOf(change.by)} change?`} aria-label="What should change?" onChange={(event) => setNote(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setNote(null) }} /><Key onClick={() => setNote(null)}>Not now</Key><Key type="submit" main icon="send" disabled={!note.trim()}>Send back</Key></form>}
         </footer>
       )}
+      {canTurn(change) && <Turn change={change} />}
     </section>
   )
 }
 
-function Code({ part }: { part: Part }) {
-  let line = part.at
-  return <pre className="code"><code>{part.lines.map((text, i) => { const sign = text[0]; const number = sign === '-' ? '' : line++; return <span key={i} data-sign={sign}><i>{number}</i><u>{sign.trim()}</u>{text.slice(1) || ' '}</span> })}</code></pre>
+/** Under what was kept: a way back. */
+function Turn({ change }: { change: Change }) {
+  const [busy, setBusy] = useState(false)
+  const kept = change.state === 'kept'
+  const press = () => { setBusy(true); void turn(change).finally(() => setBusy(false)) }
+  return (
+    <footer>
+      <small>{kept ? 'It is in your project. Undo takes it out again, and leaves alone what changed since then.' : 'It is not in your project any more.'}</small>
+      <Key icon={kept ? 'undo' : 'check'} disabled={busy} onClick={press}>{kept ? 'Undo keep' : 'Keep it again'}</Key>
+    </footer>
+  )
 }
 
 /** The files as dots: a dot for every line, lit where something changed. */

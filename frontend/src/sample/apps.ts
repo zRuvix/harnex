@@ -3,6 +3,7 @@ import { FOUND } from '../crew'
 import type { IconName } from '../icons'
 
 const APPS: [id: string, name: string, icon: IconName, here: boolean, draws: boolean, install: string][] = [
+  ['hx', 'HarneX Agent', 'harnex', true, false, 'Add an endpoint in Settings'],
   ['claude', 'Claude Code', 'claude', true, false, 'npm install -g @anthropic-ai/claude-code'],
   ['codex', 'Codex', 'openai', true, true, 'npm install -g @openai/codex'],
   ['antigravity', 'Antigravity', 'antigravity', true, false, 'curl -fsSL https://antigravity.google/cli/install.sh | bash'],

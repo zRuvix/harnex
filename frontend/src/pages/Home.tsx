@@ -9,6 +9,7 @@ import { DotMap } from '../parts/DotMap'
 import { Needs, useNeeds } from '../parts/Needs'
 import { Key, menuAt, moodName } from '../parts/Ui'
 import { useStore } from '../store'
+import { Finder } from './New'
 
 const items = (project: Project, now: boolean, element: Element) => ({ title: project.name, items: [
   { label: 'Open', icon: 'chat' as const, run: () => openProject(project.id) },
@@ -27,7 +28,7 @@ export function Home() {
   return (
     <div className="page home">
       <section className="home-main">
-        <header className="page-head"><h1>Projects</h1>{PROJECTS.length > 0 && <Key main icon="plus" onClick={() => void go('new')}>Add a project</Key>}</header>
+        {PROJECTS.length > 0 && <header className="page-head"><h1>Projects</h1><Key main icon="plus" onClick={() => void go('new')}>Open a project</Key></header>}
         {PROJECTS.length ? <ul className="cards">{PROJECTS.map((project) => <li key={project.id}><Card project={lookOf(project.id)!} here={project.id === current} /></li>)}</ul> : <Empty />}
       </section>
       {PROJECTS.length > 0 && <aside className="side" aria-label="For you"><section><h2>Needs you{count > 0 && <b>{count}</b>}</h2><Needs /></section></aside>}
@@ -35,16 +36,17 @@ export function Home() {
   )
 }
 
-/** The first time, with real agents. */
+/** The first time: projects are found already, and one click opens one. */
 function Empty() {
   const here = FOUND.filter(({ missing }) => !missing)
   return (
-    <div className="empty">
-      <h2>Which project should they work on?</h2>
-      <p>Choose a folder and the agents you want in it. Each one works in a copy of its own, and nothing changes in your folder before you have looked at it.</p>
-      <p className="empty-found">{here.map((found) => <span key={found.id}><Icon name={found.icon} size={24} />{found.app}</span>)}</p>
-      {here.every(({ id }) => id === 'demo') && <p>None of the agents Harnex knows is on this computer yet. The demo agent shows you around until you install one. Settings says how.</p>}
-      <Key main icon="folder" onClick={() => void go('new')}>Choose a folder</Key>
+    <div className="first">
+      <header className="new-head">
+        <h1>Which project do you want to work on?</h1>
+        <p className="soft">Press one to start chatting in it. Agents work in a copy, so nothing in your folder changes before you say so.</p>
+        {here.every(({ id }) => id === 'demo') && !FOUND.some(({ off }) => off) && <p>None of the agents Harnex knows is on this computer yet. The demo agent shows you around until you install one. <button type="button" className="text-key" onClick={() => void go('settings', { part: 'programs', program: null })}>Show how</button></p>}
+      </header>
+      <Finder />
     </div>
   )
 }

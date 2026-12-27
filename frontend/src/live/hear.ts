@@ -3,8 +3,11 @@ import { board } from '../canvas/board'
 import { minute } from '../clock'
 import { YOU, type Id } from '../crew'
 import { PROJECTS } from '../data/projects'
-import { agentOf, forget, get, set, together, type Fact, type Helper, type Line, type Mood, type State, type Tab, type Talk, type Todo } from '../store'
+import { NO_TABS, agentOf, forget, get, set, together, type Fact, type Helper, type Line, type Mood, type State, type Tab, type Talk, type Todo } from '../store'
 import { sfx } from '../sound'
+import { heardTerms, type Term } from '../terms'
+import { limitsSoon } from '../data/harnesses'
+import { callBack, type Alert } from './alerts'
 import { ask, link, socket } from './link'
 import { agentFrom, changeFrom, factFrom, fileFrom, helperFrom, lineFrom, logsFrom, looseNode, nodesFrom, projectFrom, talkFrom, taskFrom, type Overview, type RawAgent, type RawCanvas, type RawChange, type RawFile, type RawProject, type RawTask, type Snapshot } from './shape'
 import { agentNews, at, canvasNews, leaving, pauseNews, settle, taskNews, trouble } from './sync'
@@ -18,7 +21,7 @@ type News =
   | { type: 'file'; data: RawFile } | { type: 'fileGone'; data: number }
   | { type: 'canvas'; data: RawCanvas } | { type: 'fact'; data: Fact }
   | { type: 'words'; data: { id: Id; text: string; fresh: boolean } } | { type: 'helper'; data: Helper } | { type: 'plan'; data: { id: Id; steps: Todo[] } }
-  | { type: 'changes' } | { type: 'usage' } | { type: 'tabs'; data: Tab[] } | { type: 'trouble'; data: string }
+  | { type: 'changes' } | { type: 'usage'; data: { id: Id } } | { type: 'alert'; data: Alert } | { type: 'tabs'; data: Tab[] } | { type: 'terminals'; data: Term[] } | { type: 'trouble'; data: string }
 type Event = News & { seq: number; project: string }
 
 const colorOf = (id: Id) => agentOf(id)?.color ?? '#ffffff'
@@ -45,7 +48,7 @@ export async function load(id: string, more: Partial<State> = {}) {
     const last = raw.talk.findLast(({ from, to }) => from === YOU || to === YOU)
     const first = agents.find(({ id }) => id === last?.from || id === last?.to)?.id ?? agents[0]?.id ?? ''
     forget()
-    set({ project: id, agents, tasks, nodes, wires, paused: raw.project.paused, talk: raw.talk.map(talkFrom), files: raw.files.map((file) => fileFrom(id, file)), facts: raw.facts.map(factFrom), logs: logsFrom(raw.logs), plans: raw.plans ?? {}, words: raw.words ?? {}, helpers: (raw.helpers ?? []).map(helperFrom), mood: raw.moods, turns: raw.turns, says: {}, changes: get().project === id ? get().changes : [], tabs: [], picked: [], wire: null, pair: null, change: null, task: null, file: null, watched: null, one: first, seen: Object.fromEntries(agents.map(({ id }) => [id, minute()])), ...more })
+    set({ project: id, agents, tasks, nodes, wires, paused: raw.project.paused, talk: raw.talk.map(talkFrom), files: raw.files.map((file) => fileFrom(id, file)), facts: raw.facts.map(factFrom), logs: logsFrom(raw.logs), plans: raw.plans ?? {}, words: raw.words ?? {}, helpers: (raw.helpers ?? []).map(helperFrom), mood: raw.moods, turns: raw.turns, says: {}, changes: get().project === id ? get().changes : [], tabs: NO_TABS, picked: [], wire: null, pair: null, change: null, task: null, file: null, place: null, watched: null, one: first, seen: Object.fromEntries(agents.map(({ id }) => [id, minute()])), ...more })
     settle()
     seq = raw.seq
     const missed = early
@@ -99,6 +102,8 @@ function hear(event: Event) {
     if (event.data.id === project) pauseNews(event.data.paused)
     return
   }
+  if (event.type === 'alert') { callBack(event.project, event.data); return }
+  if (event.type === 'terminals') { heardTerms(event.data); return }
   if (event.type === 'projectGone') {
     const place = PROJECTS.findIndex(({ id }) => id === event.data)
     if (place >= 0) PROJECTS.splice(place, 1)
@@ -174,7 +179,7 @@ function hear(event: Event) {
     case 'canvas': canvasNews(event.data); break
     case 'fact': { const fact = factFrom(event.data); set(({ facts }) => { const rest = facts.filter(({ key }) => key !== fact.key); return { facts: fact.text.trim() ? [...rest, fact] : rest } }); break }
     case 'changes': void changes(); break
-    case 'usage': usageNews.dispatchEvent(new CustomEvent('news')); break
+    case 'usage': usageNews.dispatchEvent(new CustomEvent('news')); limitsSoon(agentOf(event.data.id)?.app); break
     case 'tabs': set({ tabs: event.data }); break
     case 'trouble': set({ trouble: event.data }); break
   }

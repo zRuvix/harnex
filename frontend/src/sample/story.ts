@@ -170,7 +170,7 @@ const STORY: Record<Id, () => Promise<void>> = {
   },
   agy: async () => {
     await wait(14_000, 'agy')
-    await think('agy', 'Claude Code has the dark theme in its copy by now. I take that, so that I see the real thing.')
+    await think('agy', `${nameOf('claude')} has the dark theme in its copy by now. I take that, so that I see the real thing.`)
     await bring('claude', 'agy')
     await browse('agy', 'settings')
     await wait(1200, 'agy')

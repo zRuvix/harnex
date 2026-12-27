@@ -11,7 +11,7 @@ import { board } from './canvas/board'
 import { camera } from './canvas/camera'
 import { go, hideNew, openProject } from './desk'
 import { connect } from './live/link'
-import { loadHarnesses } from './data/harnesses'
+import { loadHarnesses, watchPlans } from './data/harnesses'
 import { begin } from './live/begin'
 import { WindowKeys } from './parts/WindowKeys'
 import { get } from './store'
@@ -24,7 +24,7 @@ try {
   await connect()
   await begin()
   hideNew()
-  void loadHarnesses()
+  void loadHarnesses().then(watchPlans)
   root.render(<><App /><WindowKeys /></>)
 } catch (why) {
   root.render(<><main className="shut" data-tauri-drag-region="deep"><h1>Harnex</h1><p>{why instanceof Error ? why.message : String(why)}</p></main><WindowKeys /></>)

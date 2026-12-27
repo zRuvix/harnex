@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Icon, type IconName } from '../icons'
+import { allowed, askLeave } from '../live/alerts'
 import { link } from '../live/link'
 import { mod } from '../menus'
 import { Choice, Toggle } from '../parts/Ui'
@@ -81,11 +82,15 @@ function Web() {
 function Told() {
   const tell = useStore((state) => state.tell)
   const row = (key: keyof State['tell'], name: string, about: string) => <Row name={name} about={about}><Toggle on={tell[key]} label={name} onChange={(on) => set({ tell: { ...tell, [key]: on } })} /></Row>
-  return <>{row('ask', 'An agent has a question', 'It comes up on every page, with the answers beside it.')}{row('done', 'A task is finished', 'A short line at the bottom that goes away by itself.')}{row('change', 'Something to review', 'A number on Changes and on the bell.')}</>
+  const [leave, setLeave] = useState(allowed)
+  const outside = tell.outside && leave !== 'denied' && leave !== 'default'
+  const about = leave === 'denied' ? 'This browser says no to it. Allow notifications for this page in its settings.' : 'You get a notification when you look at another window. Press it to get to the chat.'
+  const change = async (on: boolean) => { if (on && leave === 'default') setLeave(await askLeave()); set({ tell: { ...tell, outside: on } }) }
+  return <><Row name="Also outside of Harnex" about={about}><Toggle on={outside} label="Also outside of Harnex" onChange={(on) => void change(on)} /></Row>{row('ask', 'An agent has a question', 'It comes up on every page, with the answers beside it.')}{row('done', 'An agent is done', 'With an answer or with a task. A short line at the bottom that goes away by itself.')}{row('change', 'Something to review', 'A number on Changes and on the bell.')}</>
 }
 
 const KEYS: { name: string; keys: [string, string][] }[] = [
-  { name: 'Everywhere', keys: [['Find anything', mod('K')], ['New chat', mod('J')], ['Show or hide the list', mod('B')], ['Go to a page', 'Alt 1 to 6']] },
+  { name: 'Everywhere', keys: [['Find anything', mod('K')], ['New chat', mod('J')], ['Show or hide the list', mod('B')], ['Go to a page', 'Alt 1 to 6'], ['Terminal', mod('`')]] },
   { name: 'Chat', keys: [['Send', 'Enter'], ['A new line', '⇧Enter']] },
   { name: 'Canvas', keys: [['Select', 'V'], ['Move the canvas', 'H, or Space and drag'], ['Zoom', 'Ctrl and wheel'], ['Show everything', '1'], ['Zoom to what is selected', '2'], ['Actual size', '0'], ['Select everything', mod('A')], ['Undo', mod('Z')], ['Redo', mod('⇧Z')], ['Duplicate', mod('D')], ['Remove', 'Del'], ['New task', 'T'], ['New note', 'N'], ['Rename', 'F2'], ['Fold', 'F'], ['Lock in place', 'L'], ['Pause', 'P'], ['Tidy up', '⇧A'], ['Snap to the dots', 'G'], ['Show the map', 'M'], ['Show the chat', 'B'], ['Write', '/']] },
   { name: 'Changes', keys: [['Next part', 'J'], ['The part before', 'K'], ['Keep it', 'Y'], ['Undo it', 'X']] },
