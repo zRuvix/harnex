@@ -6,12 +6,15 @@
 mod api;
 mod guard;
 mod live;
+mod pick;
 mod places;
 mod mcp;
 mod show;
 mod site;
 
-use axum::{Router, extract::DefaultBodyLimit, middleware, routing::{any, get, post}};
+use axum::{Router, extract::DefaultBodyLimit, middleware, serve::ListenerExt, routing::{any, get, post}};
+pub use pick::{PICKER, Picker};
+pub use harnex_agents::small_runtime;
 pub use harnex_engine::own_agent;
 use harnex_engine::{Config, Engine, new_key};
 use std::{path::PathBuf, sync::Arc};
@@ -138,6 +141,8 @@ pub async fn start(options: Options) -> anyhow::Result<Running> {
     let (stop, mut stopped) = watch::channel(false);
     let task = tokio::spawn(async move {
         let end = async move { while !*stopped.borrow() && stopped.changed().await.is_ok() {} };
+        // News is small and comes often. Without this the system keeps a piece back until the one before has arrived.
+        let listener = listener.tap_io(|line| drop(line.set_nodelay(true)));
         if let Err(why) = axum::serve(listener, router).with_graceful_shutdown(end).await {
             tracing::error!("The server stopped: {why}");
         }

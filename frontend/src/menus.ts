@@ -13,6 +13,8 @@ import { close, step, take } from './tabs'
 import { openTerm } from './terms'
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+/** What the system calls the place for all files. */
+export const FILES_IN = mac ? 'Finder' : /Win/.test(navigator.platform) ? 'Explorer' : 'your files'
 export const mod = (key: string) => (mac ? `⌘${key}` : `Ctrl ${key}`)
 
 type At = { x: number; y: number }

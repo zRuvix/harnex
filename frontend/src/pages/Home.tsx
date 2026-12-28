@@ -44,7 +44,6 @@ function Empty() {
     <div className="first">
       <header className="new-head">
         <h1>Which project do you want to work on?</h1>
-        <p className="soft">Press one to start chatting in it. Agents work in a copy, so nothing in your folder changes before you say so.</p>
         {!here.length && !FOUND.some(({ off }) => off) && <p>None of the agents Harnex knows is on this computer yet. <button type="button" className="text-key" onClick={() => void go('settings', { part: 'programs', program: null })}>Show how</button></p>}
       </header>
       <Finder />

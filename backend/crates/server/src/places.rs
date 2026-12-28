@@ -67,18 +67,10 @@ fn shows(entry: &DirEntry) -> bool {
     !entry.file_name().to_string_lossy().starts_with(['.', '$']) && !hidden(entry)
 }
 
-/// The folders in one folder.
-pub(crate) fn inside(at: &Path) -> std::io::Result<Value> {
-    let mut all: Vec<Value> = std::fs::read_dir(at)?
-        .flatten()
-        .filter(|entry| entry.path().is_dir() && shows(entry))
-        .map(|entry| {
-            let project = SIGNS.iter().any(|name| entry.path().join(name).exists());
-            json!({ "name": entry.file_name().to_string_lossy(), "path": entry.path(), "project": project })
-        })
-        .collect();
-    all.sort_by_key(|entry| (entry["project"] == false, entry["name"].as_str().unwrap_or_default().to_lowercase()));
-    Ok(json!({ "path": at, "up": at.parent(), "home": home(), "drives": drives(), "folders": all }))
+/// Whether a folder is there, and what it is to the person.
+pub(crate) fn about(at: &Path) -> std::io::Result<Value> {
+    std::fs::read_dir(at)?;
+    Ok(json!({ "path": at, "up": at.parent(), "home": home() }))
 }
 
 /// Projects on this computer, the last used first. Looks beside those it knows, at home and on the other drives.

@@ -1,6 +1,6 @@
 //! One address for each thing the app can do. What it is for is written in docs/API.md.
 
-use crate::{App, places, show};
+use crate::{App, pick, places, show};
 use axum::{
     Json, Router,
     body::Bytes,
@@ -80,6 +80,8 @@ pub(crate) fn routes() -> Router<App> {
         .route("/hello", get(hello))
         .route("/folders", get(folders))
         .route("/folders/near", get(near))
+        .route("/folders/choose", post(choose))
+        .route("/folders/show", post(show_folder))
         .route("/settings", put(settings))
         .route("/here", put(here))
         .route("/harnesses", get(harnesses))
@@ -137,11 +139,11 @@ async fn hello(State(app): State<App>) -> Answer {
 struct Folder {
     path: Option<String>,
 }
-/// Folders for choosing a project.
+/// Whether somebody can open a folder that they typed.
 async fn folders(Query(Folder { path }): Query<Folder>) -> Answer {
     let at = places::place(path);
     let shown = at.display().to_string();
-    let found = tokio::task::spawn_blocking(move || places::inside(&at)).await.unwrap_or_else(|why| Err(std::io::Error::other(why)));
+    let found = tokio::task::spawn_blocking(move || places::about(&at)).await.unwrap_or_else(|why| Err(std::io::Error::other(why)));
     give(found.map_err(|why| Failed(StatusCode::NOT_FOUND, format!("{shown} cannot be opened: {why}")))?)
 }
 
@@ -149,6 +151,22 @@ async fn folders(Query(Folder { path }): Query<Folder>) -> Answer {
 async fn near(State(app): State<App>) -> Answer {
     let known: Vec<String> = app.engine.store.projects().map_err(Error::from)?.into_iter().map(|project| project.path).collect();
     give(tokio::task::spawn_blocking(move || places::near(&known)).await.unwrap_or_default())
+}
+
+#[derive(Deserialize)]
+struct Start {
+    from: Option<String>,
+}
+/// Opens the system's own window for choosing a folder. The answer comes when it is closed.
+async fn choose(Json(Start { from }): Json<Start>) -> Answer {
+    let from = Some(places::place(from)).filter(|from| from.is_dir()).unwrap_or_else(places::home);
+    let path = pick::folder(from).await.map_err(|why| Failed(StatusCode::CONFLICT, why))?;
+    give(json!({ "path": path }))
+}
+
+async fn show_folder(Json(Folder { path }): Json<Folder>) -> Answer {
+    pick::show(&places::place(path)).map_err(|_| Failed(StatusCode::NOT_FOUND, "That folder is not there any more".into()))?;
+    done()
 }
 
 async fn here(State(app): State<App>, Json(here): Json<harnex_engine::Here>) -> Answer {

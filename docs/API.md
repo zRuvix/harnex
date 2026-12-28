@@ -7,8 +7,10 @@ All of it is under `/api`, on this computer only. The app sends a cookie that it
 | | |
 | --- | --- |
 | `GET /hello` | version, agents it knows, whether there is a browser, and all projects |
-| `GET /folders?path=` | folders in a folder, to choose a project |
+| `GET /folders?path=` | whether a folder is there: its whole `path`, the one it is in as `up`, and `home` |
 | `GET /folders/near` | projects it finds on this computer, the last used first |
+| `POST /folders/choose` | `from`. Opens the system's own window to choose a folder, and answers with `path` when it is closed. `null` when nothing was chosen |
+| `POST /folders/show` | `path`. Shows the folder in Explorer, Finder or what the system has |
 | `PUT /settings` | `zone` in minutes from Greenwich, `stopAtLimit`, `mainApp`, `atOnce`, `browserWindow`, `folded` (projects whose chats are put away in the list), `sizes` (how wide the side panels are and how high the terminals, by name), `tell` with `outside`, `ask`, `done`, `change`, `discord` with `on` and `project` (whether Discord shows its name), `sounds` with `on`, `volume`, `style`, `away`, `each` |
 | `PUT /here` | `doing`, `project`, `agent`: where the person is in the app. Only used for Discord |
 | `GET /harnesses` | the programs with their settings, the providers it knows, the shared one, and `endpoints`. Keys are never in it |

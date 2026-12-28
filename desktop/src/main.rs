@@ -14,6 +14,7 @@ use harnex_core::{Change, Said};
 use harnex_server::{Options, Running, data_folder, start};
 use std::sync::Mutex;
 use tauri::webview::NewWindowResponse;
+use tauri_plugin_dialog::DialogExt;
 use tauri::{AppHandle, Manager, RunEvent, Theme, UserAttentionType, WebviewUrl, WebviewWindowBuilder, ipc::CapabilityBuilder, window::Color};
 
 /// A Mac keeps the three lights people know. Everywhere else the page draws the keys.
@@ -32,9 +33,9 @@ fn main() -> anyhow::Result<()> {
     // Harnex starts this program again for its own agents and for agents that need a bridge.
     match std::env::args().nth(1).as_deref() {
         #[cfg(debug_assertions)]
-        Some("demo-agent") => { tokio::runtime::Runtime::new()?.block_on(harnex_agents::demo::run()); return Ok(()) }
-        Some("agent") => { tokio::runtime::Runtime::new()?.block_on(harnex_server::own_agent()); return Ok(()) }
-        Some("mcp-bridge") => { tokio::runtime::Runtime::new()?.block_on(harnex_agents::bridge::run()); return Ok(()) }
+        Some("demo-agent") => { harnex_server::small_runtime()?.block_on(harnex_agents::demo::run()); return Ok(()) }
+        Some("agent") => { harnex_server::small_runtime()?.block_on(harnex_server::own_agent()); return Ok(()) }
+        Some("mcp-bridge") => { harnex_server::small_runtime()?.block_on(harnex_agents::bridge::run()); return Ok(()) }
         _ => {}
     }
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_env("HARNEX_LOG").unwrap_or_else(|_| "warn".into())).with_writer(std::io::stderr).init();
@@ -48,6 +49,7 @@ fn main() -> anyhow::Result<()> {
     let app = tauri::Builder::default()
         // Whoever starts it twice gets the window that is there.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![HIDDEN])))
         .on_window_event(tray::heard)
         .setup(move |app| {
@@ -63,6 +65,7 @@ fn main() -> anyhow::Result<()> {
                 app.add_capability(may.iter().fold(keys, |keys, one| keys.permission(format!("core:window:allow-{one}"))))?;
             }
             call_when_asked(app.handle().clone(), &running);
+            choose_folders(app.handle().clone());
             app.manage(Harnex(Mutex::new(Some(running))));
             // It was started with the computer: it waits in the tray until somebody wants it.
             if !std::env::args().any(|word| word == HIDDEN) {
@@ -91,6 +94,19 @@ fn main() -> anyhow::Result<()> {
         _ => {}
     });
     Ok(())
+}
+
+/// Folders are chosen in the system's own window, which belongs to the one of Harnex and stays in front of it.
+fn choose_folders(app: AppHandle) {
+    let _ = harnex_server::PICKER.set(Box::new(move |from, say| {
+        let mut dialog = app.dialog().file().set_title("Open a project").set_directory(from);
+        if let Some(window) = app.get_webview_window("main") {
+            dialog = dialog.set_parent(&window);
+        }
+        dialog.pick_folder(move |folder| {
+            let _ = say.send(folder.and_then(|folder| folder.into_path().ok()));
+        });
+    }));
 }
 
 /// The window with Harnex in it. It is made again when it was put away for long.

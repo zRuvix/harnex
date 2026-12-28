@@ -26,6 +26,9 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.18", default-features = false }
+
 [dev-dependencies]
 base64.workspace = true
 futures-util.workspace = true
