@@ -1,5 +1,14 @@
 name: Check
-on: [push, pull_request]
+# A branch is checked through its pull request, and `main` when something lands there. A tag stands
+# for a commit that was checked already.
+on:
+  push:
+    branches: [main]
+  pull_request:
+# The same commit in a pull request and on `main` is only checked once at a time.
+concurrency:
+  group: check-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -9,6 +18,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    # Newer work on the same branch takes the place of what is still being checked.
+    concurrency:
+      group: check-${{ github.ref }}-${{ matrix.os }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
