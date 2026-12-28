@@ -1,5 +1,11 @@
 # What is new
 
+## Next
+
+- **Opening a project:** a new page with your last projects as large tiles, each with its own sign. Any other folder you choose in the window of your system, or of the file manager that you put in its place. `Ctrl O` opens it.
+- **Faster answers:** an agent gets to the model sooner, and many agents at once no longer wait for each other. Harnex looks at the files itself first, and asks Git only when something may have changed.
+- **Lighter agents:** HarneX Agent needs less memory and fewer threads, and no hidden console on Windows.
+
 ## 0.2.5
 
 - **A compact layout:** everything is smaller and closer together on a computer, so much more fits on the screen. The page of the browser is larger, and nothing covers it any more. On a phone it stays as it was.
