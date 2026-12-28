@@ -1816,6 +1816,7 @@ dependencies = [
  "harnex-agents",
  "harnex-browser",
  "harnex-core",
+ "harnex-seal",
  "harnex-store",
  "harnex-work",
  "portable-pty",
@@ -1829,6 +1830,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "harnex-seal"
+version = "0.2.6"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "harnex-server"
 version = "0.2.6"
 dependencies = [
@@ -1839,10 +1847,13 @@ dependencies = [
  "harnex-core",
  "harnex-engine",
  "harnex-store",
+ "reqwest",
  "rfd",
  "rust-embed",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "tracing",
  "tracing-subscriber",

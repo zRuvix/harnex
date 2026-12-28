@@ -13,6 +13,7 @@ publish = false
 harnex-core = { path = "crates/core" }
 harnex-store = { path = "crates/store" }
 harnex-agents = { path = "crates/agents" }
+harnex-seal = { path = "crates/seal" }
 harnex-browser = { path = "crates/browser" }
 harnex-work = { path = "crates/work" }
 harnex-engine = { path = "crates/engine" }
@@ -47,6 +48,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
 win32job = "2"
+windows-sys = "0.61"
 which = "8"
 winreg = "0.56"
 

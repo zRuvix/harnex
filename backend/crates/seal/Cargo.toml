@@ -1,0 +1,18 @@
+[package]
+name = "harnex-seal"
+description = "Closes a file with keys in it, so that only the person's own Windows account can open it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+# Not the lints of the workspace: this is the one place that has to talk to Windows itself, and `unsafe` is forbidden there.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"

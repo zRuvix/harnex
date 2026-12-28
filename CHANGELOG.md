@@ -1,5 +1,18 @@
 # What is new
 
+## Next
+
+- **Plans of Claude Code:** Harnex now asks Claude Code for its limits as numbers and no longer reads them out of its sentences. It is several times faster, knows when each window starts again to the minute, shows models that Max measures on their own, and says whether it is Max 5x or 20x. When you sign in as somebody else or change your plan, it notices with the next look. One slow program no longer leaves all the others at "Looking…".
+- **While something loads:** the logo draws itself, when Harnex starts, when a page or your files are on their way and when it restarts for an update. The nine dots still mean that an agent is at work.
+- **Hints of our own:** what a button does comes up in a small white bubble with an arrow, and no longer in the plain box of the system. Its keys stand beside it.
+- **Edges between panels:** no white line any more when the mouse is over one.
+- **No scrollbars:** text fields, long menus and a few other places still showed one. None is left, and everything scrolls as before.
+- **Keep everything by itself:** a switch above your changes, and in the settings under Agents at work. What an agent changed goes into your project when it is done, without a press. You can still undo each one. When you edited the same lines, or in a race, it waits for you as before.
+- **Updates:** when there is a newer Harnex, a button at the top right says so and shows what is new. On Windows it gets it, installs it and opens again. On macOS and Linux it leads to the download. You can turn off looking for it in the settings under Updates.
+- **Very long files:** a change with a file of 96,000 lines, like a place from Roblox, froze the app for half a minute. It opens at once now, and so does one with thousands of small parts. **Files** shows texts up to 16 MB instead of 1.5 MB.
+- **A chat keeps its model:** a chat in which you chose nothing took whatever its program had as its default at each start, and that changes when you use the program elsewhere. So it could suddenly think at xhigh or be another model. Now each chat gets its model and effort when it begins and keeps them. When its program goes to another model by itself, your next message goes to yours again, and when your model is gone the chat says so. What new chats start with changes only when you change it.
+- **Your keys are encrypted on Windows:** API keys were in a file as plain text. Now only your Windows account can open them. Those you saved before are encrypted at the next start.
+
 ## 0.2.6
 
 - **Opening a project:** a new page with your last projects as large tiles, each with its own sign. Any other folder you choose in the window of your system, or of the file manager that you put in its place. `Ctrl O` opens it.

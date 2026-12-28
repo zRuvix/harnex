@@ -2,12 +2,13 @@
 //! and a look at whether one of them works.
 
 use crate::{Engine, Error, Result, no};
+use base64::{Engine as _, prelude::BASE64_STANDARD as BASE64};
 use harnex_agents::{Account, Door, Format, HARNESSES, Harness, Helpers, Incoming, Kind, Knob, Launch, Link, Opened, Opt, PRESETS, Provider, Setup};
 use harnex_agent::Endpoint;
 use harnex_core::{Mood, Rights, now};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::{Duration, Instant}};
+use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::Arc, time::{Duration, Instant}};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// How long a program that was started ahead waits for a chat.
@@ -21,8 +22,8 @@ pub(crate) struct Spare {
     since: Instant,
 }
 
-/// Keys and passwords. They are in a file of their own that only the person can read, never in the
-/// database, and never in anything the app gets.
+/// Keys and passwords. They are in a file of their own that only the person can read, and on Windows
+/// it is closed with a key of their account. They are never in the database, and never in anything the app gets.
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Private {
@@ -42,6 +43,8 @@ pub struct Seen {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub why: String,
     pub options: Vec<Opt>,
+    /// How hard each model can think, by the model. Only of those that were used.
+    pub efforts: BTreeMap<String, Opt>,
     pub at: i64,
 }
 
@@ -107,6 +110,58 @@ pub struct Shown {
     pub seen: Option<Seen>,
 }
 
+/// How the file with the keys looks where the system can close it.
+#[derive(Serialize, Deserialize)]
+struct Sealed {
+    sealed: String,
+}
+
+/// Nothing saved yet is fine. A file that is there and does not open is not.
+fn read_private(data: &Path) -> Result<Private> {
+    let bytes = match std::fs::read(data.join("private.json")) {
+        Ok(bytes) => bytes,
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => return Ok(Private::default()),
+        Err(why) => return Err(why.into()),
+    };
+    let broken = |why: &dyn std::fmt::Display| Error::No(format!("private.json: {why}"));
+    let bytes = match serde_json::from_slice::<Sealed>(&bytes) {
+        Ok(Sealed { sealed }) => harnex_seal::open(&BASE64.decode(sealed).map_err(|why| broken(&why))?)?,
+        // From before it was closed, or from a system that cannot do it.
+        Err(_) => bytes,
+    };
+    serde_json::from_slice(&bytes).map_err(|why| broken(&why))
+}
+
+fn write_private(data: &Path, private: &Private) -> Result<()> {
+    let (path, new) = (data.join("private.json"), data.join("private.new"));
+    let mut bytes = serde_json::to_vec(private).map_err(harnex_store::Error::from)?;
+    if harnex_seal::HERE {
+        bytes = serde_json::to_vec(&Sealed { sealed: BASE64.encode(harnex_seal::close(&bytes)?) }).map_err(harnex_store::Error::from)?;
+    }
+    // Keys that cannot be opened now may be again later, for example in the account they came from.
+    if read_private(data).is_err() {
+        std::fs::rename(&path, data.join(format!("private.{}.old", now())))?;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(&new)?;
+    std::io::Write::write_all(&mut file, &bytes)?;
+    // All of it or nothing: a computer that goes off here must not take the keys with it.
+    file.sync_all()?;
+    std::fs::rename(new, path)?;
+    Ok(())
+}
+
+/// Keys that an older Harnex saved as plain text are closed at the start.
+pub(crate) fn close_private(data: &Path) {
+    let open = harnex_seal::HERE && std::fs::read(data.join("private.json")).is_ok_and(|bytes| serde_json::from_slice::<Sealed>(&bytes).is_err());
+    if open && let Err(why) = read_private(data).and_then(|private| write_private(data, &private)) {
+        tracing::warn!("The saved keys could not be closed: {why}");
+    }
+}
+
 /// Names that hold something nobody else should read.
 fn is_secret(name: &str) -> bool {
     let name = name.to_uppercase();
@@ -122,26 +177,15 @@ impl Drop for Place<'_> {
 }
 
 impl Engine {
-    fn private_file(&self) -> PathBuf {
-        self.config.data.join("private.json")
-    }
-
     pub(crate) fn private(&self) -> Private {
-        std::fs::read(self.private_file()).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+        read_private(&self.config.data).unwrap_or_else(|why| {
+            tracing::warn!("The saved keys cannot be read: {why}");
+            Private::default()
+        })
     }
 
     pub(crate) fn save_private(&self, private: &Private) -> Result<()> {
-        let (path, new) = (self.private_file(), self.config.data.join("private.new"));
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut file = options.open(&new)?;
-        std::io::Write::write_all(&mut file, serde_json::to_string(private).map_err(harnex_store::Error::from)?.as_bytes())?;
-        // All of it or nothing: a computer that goes off here must not take the keys with it.
-        file.sync_all()?;
-        std::fs::rename(new, path)?;
-        Ok(())
+        write_private(&self.config.data, private)
     }
 
     pub(crate) fn tools(&self) -> PathBuf {
@@ -182,12 +226,24 @@ impl Engine {
             }
             setup.env.extend(self.home(app)?);
         }
-        setup.options.extend(options.iter().map(|(id, value)| (id.clone(), value.clone())));
+        setup.options.extend(self.settled(app, options));
         let mut launch = harnex_agents::launch(app, &setup, self.private().provider.as_ref(), &self.tools()).await?;
         if app == harnex_agents::OWN {
             launch.say_along(harnex_agent::META, self.for_own(&setup));
         }
         Ok(launch)
+    }
+
+    /// The model and the effort of a chat: what was chosen for it, or what the person set for its
+    /// program, or what is usual with that. Everything that needs to know asks here. A chat gets
+    /// them when it is made and keeps them, so nothing that changes later changes it.
+    pub(crate) fn settled(&self, app: &str, own: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+        let setup = self.setup(app);
+        let usual = self.seen(app).unwrap_or_default().options.into_iter().filter(is_kept).filter_map(|option| {
+            let value = setup.options.get(&option.id).unwrap_or(&option.value);
+            (setup.options.contains_key(&option.id) || option.choices.iter().any(|choice| choice.value == *value)).then(|| (option.id.clone(), value.clone()))
+        });
+        usual.chain(own.clone()).collect()
     }
 
     /// Starts a program for a chat that the person is about to begin. It is not needed for anything,
@@ -261,12 +317,16 @@ impl Engine {
         match opened {
             Ok(opened) => {
                 seen.state = "ready".into();
-                seen.options = as_usual(opened, before.options);
+                seen.options = as_usual(opened, &before.options);
+                seen.efforts = before.efforts;
+                if let (Some(model), Some(effort)) = (opened.options.iter().find(|option| option.kind == "model"), opened.options.iter().find(|option| option.kind == "effort")) {
+                    seen.efforts.insert(model.value.clone(), effort.clone());
+                }
             }
             Err(why) => {
                 seen.state = if matches!(why, harnex_agents::Error::SignIn) { "signIn" } else { "broken" }.into();
                 seen.why = harnex_core::rules::without_secrets(&why.to_string()).chars().take(400).collect();
-                seen.options = before.options;
+                (seen.options, seen.efforts) = (before.options, before.efforts);
             }
         }
         if let Err(why) = self.store.save_setting(&format!("seen:{app}"), &seen) {
@@ -275,7 +335,7 @@ impl Engine {
         seen
     }
 
-    fn seen(&self, app: &str) -> Option<Seen> {
+    pub(crate) fn seen(&self, app: &str) -> Option<Seen> {
         self.store.setting(&format!("seen:{app}")).ok().flatten()
     }
 
@@ -603,9 +663,20 @@ impl Engine {
         if let Some(program) = known.find(&setup.program).filter(|_| !fresh) {
             let mut env = setup.env;
             env.extend(self.home(app)?);
+            // Somebody may have signed in as another one since, or have another plan now.
+            let (limits, account) = tokio::join!(harnex_agents::limits(known, &program, &env), harnex_agents::account(known, &program, &env));
+            let mut other = false;
+            if let (Some(account), Some(mut told)) = (account, self.told(app)) && told.account.as_ref() != Some(&account) {
+                other = told.account.is_some();
+                told.account = Some(account);
+                self.store.save_setting(&format!("told:{app}"), &told)?;
+            }
             // One that did not answer keeps what it said before. How old that is stands beside it.
-            if let Some(limits) = harnex_agents::limits(known, &program, &env).await {
-                self.store.save_setting(&key, &Plan { at: now(), limits })?;
+            // What it said of another account is worth nothing.
+            match limits {
+                Some(limits) => self.store.save_setting(&key, &Plan { at: now(), limits })?,
+                None if other => self.store.save_setting(&key, &Value::Null)?,
+                None => {}
             }
         }
         Ok(self.show(app, known, &self.private(), &harnex_agents::Look::now()))
@@ -672,31 +743,86 @@ impl Engine {
     }
 }
 
-/// What a program lets people choose, set the way it is by itself.
-fn as_usual(opened: &Opened, before: Vec<Opt>) -> Vec<Opt> {
-    if !opened.usual.is_empty() {
-        return opened.usual.clone();
-    }
-    // An old conversation knows which models there are now, but not which one is usual.
-    let mut options = opened.options.clone();
-    for option in &mut options {
-        if let Some(old) = before.iter().find(|old| old.id == option.id && option.choices.iter().any(|choice| choice.value == old.value)) {
-            option.value.clone_from(&old.value);
+/// What a program lets people choose, with what new chats start with. That stays as it was found
+/// first, for as long as it is offered: programs keep their own default in a file that others write
+/// to as well, and what somebody chose there is nothing a chat here should change with.
+fn as_usual(opened: &Opened, before: &[Opt]) -> Vec<Opt> {
+    let model = |options: &[Opt]| options.iter().find(|option| option.kind == "model").map(|option| option.value.clone());
+    // Which value counts. An old conversation comes with what was chosen in it, so it cannot tell.
+    let usual = |mut option: Opt, own: Option<&Opt>| {
+        let old = before.iter().find(|old| old.id == option.id).map(|old| &old.value).filter(|value| option.choices.iter().any(|choice| choice.value == **value));
+        option.value = old.or(own.map(|own| &own.value)).cloned().unwrap_or_default();
+        option
+    };
+    let own = |id: &str| opened.usual.iter().find(|option| option.id == id);
+    let now = if opened.usual.is_empty() { &opened.options } else { &opened.usual };
+    let mut options: Vec<Opt> = now.iter().map(|option| usual(option.clone(), own(&option.id))).collect();
+    // Each model has its own efforts. Those of the usual one count, wherever they were seen.
+    let of = model(&options);
+    if let Some(option) = options.iter_mut().find(|option| option.kind == "effort") {
+        let id = option.id.clone();
+        let there = [&opened.usual[..], &opened.options, before].into_iter().filter(|all| model(all) == of).find_map(|all| all.iter().find(|each| each.id == id));
+        if let Some(there) = there {
+            let own = own(&id).filter(|own| there.choices.iter().any(|choice| choice.value == own.value) && model(&opened.usual) == of);
+            *option = usual(there.clone(), own);
         }
     }
     options
+}
+
+/// The model and how hard it thinks. A chat keeps these, whatever its program does.
+pub(crate) fn is_kept(option: &Opt) -> bool {
+    matches!(option.kind.as_str(), "model" | "effort")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn keys() -> Private {
+        Private { env: BTreeMap::from([("codex".into(), BTreeMap::from([("OPENAI_API_KEY".into(), "sk-very-secret".into())]))]), ..Private::default() }
+    }
+
     #[test]
-    fn what_one_chat_chose_is_not_usual() {
-        let opt = |value: &str| Opt { id: "model".into(), name: "Model".into(), kind: "model".into(), value: value.into(), choices: ["small", "large"].map(|one| harnex_agents::Pick { value: one.into(), name: one.into(), about: String::new() }).into() };
-        let opened = |usual: Vec<Opt>| Opened { session: "s".into(), resumed: usual.is_empty(), knows_rules: false, options: vec![opt("large")], usual };
-        assert_eq!(as_usual(&opened(vec![opt("small")]), vec![])[0].value, "small", "a new chat that chose the large one");
-        assert_eq!(as_usual(&opened(vec![]), vec![opt("small")])[0].value, "small", "an old one that comes with its own");
-        assert_eq!(as_usual(&opened(vec![]), vec![opt("gone")])[0].value, "large", "what was usual is not there any more");
+    fn keys_of_an_older_harnex_are_closed() {
+        let data = tempfile::tempdir().unwrap();
+        let (data, path) = (data.path(), data.path().join("private.json"));
+        close_private(data);
+        assert!(!path.exists(), "there was nothing to close");
+        std::fs::write(&path, serde_json::to_vec(&keys()).unwrap()).unwrap();
+        close_private(data);
+        assert_eq!(std::fs::read_to_string(&path).unwrap().contains("secret"), !harnex_seal::HERE);
+        assert_eq!(read_private(data).unwrap().env, keys().env);
+        let before = std::fs::read(&path).unwrap();
+        close_private(data);
+        assert_eq!(std::fs::read(&path).unwrap(), before, "it is closed only once");
+    }
+
+    #[test]
+    fn keys_that_do_not_open_are_not_lost() {
+        let data = tempfile::tempdir().unwrap();
+        let data = data.path();
+        std::fs::write(data.join("private.json"), r#"{"sealed":"bm90IG91cnM="}"#).unwrap();
+        assert!(read_private(data).is_err());
+        write_private(data, &keys()).unwrap();
+        assert_eq!(read_private(data).unwrap().env, keys().env);
+        assert!(std::fs::read_dir(data).unwrap().flatten().any(|file| file.path().extension().is_some_and(|end| end == "old")));
+    }
+
+    #[test]
+    fn what_is_usual_only_changes_when_it_is_gone() {
+        let opt = |kind: &str, value: &str, choices: &[&str]| Opt { id: kind.into(), name: kind.into(), kind: kind.into(), value: value.into(), choices: choices.iter().map(|one| harnex_agents::Pick { value: (*one).into(), name: (*one).into(), about: String::new() }).collect() };
+        let small = |effort: &str| vec![opt("model", "small", &["small", "large"]), opt("effort", effort, &["low", "medium"])];
+        let large = |effort: &str| vec![opt("model", "large", &["small", "large"]), opt("effort", effort, &["high", "xhigh"])];
+        let usual = |options: Vec<Opt>, usual: Vec<Opt>, before: Vec<Opt>| as_usual(&Opened { session: "s".into(), resumed: usual.is_empty(), knows_rules: false, options, usual }, &before);
+        assert_eq!(usual(large("xhigh"), small("medium"), vec![]), small("medium"), "a new chat that chose something else");
+        assert_eq!(usual(large("xhigh"), large("xhigh"), small("medium")), small("medium"), "the program has another default now");
+        assert_eq!(usual(small("low"), large("xhigh"), small("medium")), small("medium"), "and the chat has its own");
+        assert_eq!(usual(large("xhigh"), vec![], small("medium")), small("medium"), "an old chat");
+        let unknown = usual(large("xhigh"), vec![], vec![]);
+        assert_eq!((unknown[0].value.as_str(), unknown[1].value.as_str()), ("", ""), "an old chat cannot tell what is usual");
+        assert_eq!(usual(small("medium"), small("medium"), unknown), small("medium"), "a new one can");
+        let gone = vec![opt("model", "gone", &["gone"]), opt("effort", "medium", &["medium"])];
+        assert_eq!(usual(large("high"), large("high"), gone), large("high"));
     }
 }

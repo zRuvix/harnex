@@ -136,6 +136,7 @@ pub struct Overview {
 impl Engine {
     pub fn new(config: Config) -> Result<Arc<Self>> {
         let store = Store::open(&config.data)?;
+        apps::close_private(&config.data);
         let discord = tokio::sync::watch::Sender::new(store.setting("discord").ok().flatten().unwrap_or_default());
         Ok(Arc::new(Self { store, config, rooms: Mutex::default(), events: broadcast::channel(4096).0, seq: AtomicU64::new(1), keys: Mutex::default(), browser: tokio::sync::Mutex::default(), busy: tokio::sync::watch::Sender::new(0), away: tokio::sync::watch::Sender::new(false), discord, here: tokio::sync::watch::Sender::default(), opening: tokio::sync::Mutex::default(), spare: tokio::sync::Mutex::default(), terms: Mutex::default(), ways: Mutex::default(), sends: Mutex::default() }))
     }

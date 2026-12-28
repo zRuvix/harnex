@@ -18,6 +18,8 @@ Harnex itself does not talk to models. It starts agent programs, those people al
 
 `backend/crates/agents/src/catalog.rs` lists the programs Harnex knows, with how each is started, signed in, given a key and set. Another one that speaks the protocol is one more entry there. [PROGRAMS.md](PROGRAMS.md) says what was tried.
 
+Each agent keeps its own model and effort, in its `options`. `Engine::settled` decides them in one place when it is made: what was chosen for it, then what is set for its program, then what is usual with that. Programs have a default too, but it is in a file of theirs that others write to, so it only counts the first time. The runner sets both again whenever it opens the conversation, and before a turn when the program changed them by itself. What a command like `/model` chose is kept. A model that is gone is not replaced: the chat says so and goes back when it can.
+
 Each agent has a runner (`engine/src/runner.rs`) with a queue. It gives the agent one turn at a time: what you wrote, exactly as you wrote it, or a task. What comes meanwhile waits for the next turn. When the turn ends, the runner collects what was changed. You can end a turn at any time. A program that crashes is started again once. After that the agent is paused and you are told why.
 
 ## HarneX Agent
@@ -58,7 +60,7 @@ When an agent makes a picture (Codex does), it arrives inside the protocol. Harn
 
 ## Changes
 
-No agent works in your folder. `work` keeps a Git store of its own, outside the project, and gives every agent a full copy. After each turn the difference between that copy and the last thing you saw becomes one change to review. What you keep is merged into your folder with a three-way merge. If you edited the same lines meanwhile, Harnex says so and writes nothing. What each file was before and after stays in the store, so keeping can be undone later the same way: with a merge that leaves alone what came after it, or not at all. The project's own `.git` is only written to when you press **Commit**, and only the files you chose get in. `work/src/ship.rs` does that with your own `git`, so your name, your hooks and your sign-in count as always. A push is never forced. Pull requests go through `gh`.
+No agent works in your folder. `work` keeps a Git store of its own, outside the project, and gives every agent a full copy. After each turn the difference between that copy and the last thing you saw becomes one change to review. What you keep is merged into your folder with a three-way merge. If you edited the same lines meanwhile, Harnex says so and writes nothing. What each file was before and after stays in the store, so keeping can be undone later the same way: with a merge that leaves alone what came after it, or not at all. With **Keep everything by itself** the same happens at the end of each turn without the person. A turn that was stopped, a race and a change that clashes still wait. The project's own `.git` is only written to when you press **Commit**, and only the files you chose get in. `work/src/ship.rs` does that with your own `git`, so your name, your hooks and your sign-in count as always. A push is never forced. Pull requests go through `gh`.
 
 `node_modules` and `.venv` are linked and not copied. Files named `.env` are left out.
 
@@ -88,6 +90,10 @@ It then says "press e12". That takes far fewer tokens than pictures and does not
 
 It is fast because nothing waits for a fixed time. After a press, Harnex watches the page itself and goes on once it has been still for a moment. A page that never rests is given a third of a second.
 
+## Keys
+
+Keys you type into Harnex are in `private.json` in its data folder, never in the database and never in an answer to the app. On Windows the file is encrypted with the Data Protection API, so it only opens in your Windows account on this computer: a copy, a backup or an agent that reads the file gets nothing. Elsewhere it is a file that only you can read. A program that runs in your account and asks Windows on purpose can still open it, as with everything that is protected this way. `backend/crates/seal` does it, and is the only place with `unsafe` code.
+
 ## Terminals
 
 A terminal is a real one (`engine/src/term.rs`), with ConPTY on Windows. It belongs to the backend and not to the page, so it goes on when the page is loaded again. The last 400 KB are kept for whoever looks next. Agents have no way to it.
@@ -107,6 +113,10 @@ The canvas has a still layer for dots and wires, and one for what moves. While n
 In the desktop window the server starts beside the window and not before it, and looks for programs while the window is still being made. It reads every folder of the path once instead of asking for each program in each folder. It takes the same port as last time, because to a browser another port is another site, and it would read and prepare the whole app again.
 
 `desktop/src/tray.rs` is what happens when the window is closed. It is hidden and the web view is asked to use less memory. After a minute the window is gone and only the server is left. What was typed and not sent is kept. While the window is away, agent programs without work end after 90 seconds and not after 15 minutes. They go on with the same conversation when they are needed.
+
+## Updates
+
+`backend/crates/server/src/update.rs` asks GitHub for the latest release when the app wants to know, gets the installer into `updates` in the data folder and compares its SHA-256 with the one of the release. The desktop app then ends the agents and the server, starts the installer with `/P /UPDATE /R` and is gone, and the installer opens the new one. Only an installed Harnex on Windows can do that. Everywhere else the button leads to the page of the release.
 
 ## The Windows installer
 
