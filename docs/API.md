@@ -9,7 +9,7 @@ All of it is under `/api`, on this computer only. The app sends a cookie that it
 | `GET /hello` | version, agents it knows, whether there is a browser, and all projects |
 | `GET /folders?path=` | folders in a folder, to choose a project |
 | `GET /folders/near` | projects it finds on this computer, the last used first |
-| `PUT /settings` | `zone` in minutes from Greenwich, `stopAtLimit`, `mainApp`, `atOnce`, `browserWindow`, `folded` (projects whose chats are put away in the list), `sizes` (how wide the side panels are and how high the terminals, by name), `tell` with `outside`, `ask`, `done`, `change`, `discord` with `on` and `project` (whether Discord shows its name) |
+| `PUT /settings` | `zone` in minutes from Greenwich, `stopAtLimit`, `mainApp`, `atOnce`, `browserWindow`, `folded` (projects whose chats are put away in the list), `sizes` (how wide the side panels are and how high the terminals, by name), `tell` with `outside`, `ask`, `done`, `change`, `discord` with `on` and `project` (whether Discord shows its name), `sounds` with `on`, `volume`, `style`, `away`, `each` |
 | `PUT /here` | `doing`, `project`, `agent`: where the person is in the app. Only used for Discord |
 | `GET /harnesses` | the programs with their settings, the providers it knows, the shared one, and `endpoints`. Keys are never in it |
 | `PUT /harnesses/{app}` | any of `program`, `args`, `env`, `knobs`, `options`, `helpers`, `shared`, `off`. While it is `off` nothing starts it, and its agents keep what they have to do |
@@ -49,6 +49,7 @@ All of it is under `/api`, on this computer only. The app sends a cookie that it
 | `POST /agents` | `id`, `name`, `app`, and optionally `title`, `rules`, `may`, `options`, `most`, `icon`, `color`, `server` (its id), `race` (the same word for all that try the same) |
 | `PATCH /agents/{id}`, `DELETE /agents/{id}` | any of these, and `held` to pause it |
 | `POST /agents/{id}/stop` | ends what it is doing |
+| `POST /agents/{id}/fresh` | ends what it is doing and begins a new conversation in the same chat. What it changed stays, and it is told what was said last |
 | `POST /agents/{id}/warm` | starts its program now, because the person is about to write to it |
 | `POST /agents/{id}/bring` | `from`. Gives it what another one has changed so far |
 | `POST /tasks` | `title`, and optionally `owner`, `note`, `steps`, `files`, `first` |

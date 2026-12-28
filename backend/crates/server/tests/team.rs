@@ -297,6 +297,14 @@ async fn each_one_has_a_conversation_and_they_share_what_they_changed() {
     assert!(all["talk"].as_array().unwrap().iter().any(|talk| talk["kind"] == "note" && talk["text"].as_str().unwrap().contains("Bo got what Ann changed: b.txt")));
     assert!(!desk.folder.path().join("shop/b.txt").exists());
 
+    // A new conversation in the same chat. What Ann changed is still there.
+    desk.here("POST", "/agents/ann/fresh", json!({})).await;
+    desk.here("POST", "/tell", json!({ "to": "ann", "text": "read" })).await;
+    let all = desk.until("Ann goes on", |all| all["talk"].as_array().unwrap().iter().filter(|talk| talk["from"] == "ann" && talk["to"] == "you").count() == 2).await;
+    let lines: Vec<&str> = all["logs"]["ann"].as_array().unwrap().iter().filter_map(|line| line["text"].as_str()).collect();
+    assert!(lines.contains(&"You started it fresh") && !lines.contains(&"Goes on where it was"), "{lines:?}");
+    assert_eq!(lines.iter().filter(|line| **line == "Connected").count(), 2, "{lines:?}");
+
     // The person can do the same by hand, and plans and helpers show.
     assert_eq!(desk.here("POST", "/agents/cy/bring", json!({ "from": "ann" })).await, json!(["b.txt"]));
     desk.here("POST", "/tell", json!({ "to": "cy", "text": "plan look then build. And use helpers" })).await;
@@ -451,6 +459,10 @@ async fn what_was_kept_goes_into_a_commit() {
     assert_eq!(desk.call("GET", "/api/hello", Value::Null).await["folded"], json!(["one"]), "what is put away stays away");
     assert_eq!(desk.call("GET", "/api/hello", Value::Null).await["sizes"], json!({ "list": 300 }), "and what was pulled wider stays so");
     assert_eq!(desk.call("GET", "/api/hello", json!({})).await["tell"]["done"], false);
+    assert!(desk.running.engine.is_heard(), "sounds are on until somebody turns them off");
+    desk.call("PUT", "/api/settings", json!({ "sounds": { "on": false, "volume": 30, "style": "wood" } })).await;
+    assert_eq!(desk.call("GET", "/api/hello", Value::Null).await["sounds"]["style"], "wood");
+    assert!(!desk.running.engine.is_heard());
     let mut events = desk.running.engine.events();
     desk.here("POST", "/tell", json!({ "to": "ann", "text": "Hello" })).await;
     tokio::time::sleep(Duration::from_secs(4)).await;

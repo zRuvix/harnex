@@ -1,5 +1,12 @@
 # What is new
 
+## Next
+
+- **Sounds:** a short tune when an agent has a question, is done or stopped with an error, and quiet ones for messages and the canvas for those who want them. Four kinds to choose from, with the volume and a button to try each one, in the settings under Sounds.
+- **No more getting stuck after many pictures:** a program sends every picture of a chat along when it starts again. Pictures of pages are much smaller now, so long chats go on where they took minutes or never came back before.
+- **When nothing comes:** after 90 seconds without a word from a program the chat tells you.
+- **Start fresh:** a new conversation in the same chat, for when a program cannot go on. What it changed stays, and it is told what was said last. It is in the menu of a chat.
+
 ## 0.2.4
 
 - **Which model it was:** under each answer there is the model that wrote it and how hard it thought. It stays there when you go on with another one.

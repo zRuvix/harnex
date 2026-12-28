@@ -8,6 +8,7 @@ import { assign, bring, finish, pass, share, tell } from './story'
 import { chat, go } from './desk'
 import { kindOf } from './parts/Picture'
 import { link } from './live/link'
+import { startFresh } from './live/sync'
 import { close, step, take } from './tabs'
 import { openTerm } from './terms'
 
@@ -43,7 +44,7 @@ export function shareItems(id: Id): Item[] {
   ]
 }
 
-const toggle = (label: string, key: 'snap' | 'dots' | 'map' | 'sound' | 'wheelZoom' | 'askRun', keys?: string): Item => ({ label, keys, checked: get()[key], run: () => set((state) => ({ [key]: !state[key] }) as Partial<State>) })
+const toggle = (label: string, key: 'snap' | 'dots' | 'map' | 'wheelZoom' | 'askRun', keys?: string): Item => ({ label, keys, checked: get()[key], run: () => set((state) => ({ [key]: !state[key] }) as Partial<State>) })
 
 export const viewItems = (): Item[] => [
   toggle('Snap to the dots', 'snap', 'G'),
@@ -54,7 +55,7 @@ export const viewItems = (): Item[] => [
   toggle('Wheel zooms without Ctrl', 'wheelZoom'),
   // Real agents ask by the rights each one has.
   ...(link.on ? [] : [toggle('Ask me before commands run', 'askRun')]),
-  toggle('Sounds', 'sound'),
+  { label: 'Sounds', checked: get().sounds.on, run: () => set(({ sounds }) => ({ sounds: { ...sounds, on: !sounds.on } })) },
 ]
 
 export function canvasItems(at: At): Item[] {
@@ -105,6 +106,7 @@ export function nodeItems(id: Id): { title: string; items: Item[] } {
       '-',
       { label: 'Access', icon: accessOf(agent.may).icon, sub: [...ACCESS.map((access): Item => ({ label: access.name, detail: access.about, icon: access.icon, checked: accessOf(agent.may) === access, run: () => { const now = agentOf(id); if (now) changeAgent(id, { may: { ...now.may, ...access.may } }) } })), '-', ...RIGHTS.filter(({ right }) => right !== 'write' && right !== 'run').map(({ right, icon, text }): Item => ({ label: text, icon, checked: agent.may[right], run: () => { const now = agentOf(id); if (now) changeAgent(id, { may: { ...now.may, [right]: !now.may[right] } }) } }))] },
       { label: held ? 'Let it go on' : 'Pause it', icon: held ? 'play' : 'pause', keys: 'P', run: () => hold([id], !held) },
+      ...(link.on ? [{ label: 'Start fresh', icon: 'reload' as const, run: () => startFresh(id) }] : []),
       '-',
       { label: 'Rename', icon: 'pen', keys: 'F2', run: () => { mark(); set({ naming: id }) } },
       { label: 'Duplicate', icon: 'copy', keys: mod('D'), run: () => copy([id]) },

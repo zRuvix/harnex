@@ -39,6 +39,11 @@ impl Engine {
         self.store.setting("tell").ok().flatten().unwrap_or_default()
     }
 
+    /// Whether Harnex may be heard. How it sounds is up to the page.
+    pub fn is_heard(&self) -> bool {
+        self.store.setting::<serde_json::Value>("sounds").ok().flatten().is_none_or(|sounds| sounds["on"] != false)
+    }
+
     /// Goes on for as long as Harnex runs.
     pub fn watch_for_alerts(self: &Arc<Self>) {
         let mut events = self.events();

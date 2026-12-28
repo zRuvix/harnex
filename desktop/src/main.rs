@@ -145,7 +145,9 @@ fn call_when_asked(app: AppHandle, running: &Running) {
                 Ok(event) => {
                     let away = || app.get_webview_window("main").is_none_or(|window| !window.is_focused().unwrap_or(true));
                     if let Change::Alert(alert) = &event.change && away() && engine.tell_about().outside {
-                        alerts::show(&app, &event.project, alert);
+                        // The page has its own sounds. The one of the system is only for when there is no page.
+                        let rings = app.get_webview_window("main").is_none() && engine.is_heard();
+                        alerts::show(&app, &event.project, alert, rings);
                     }
                     let Change::Talk(talk) = &event.change else { continue };
                     let waits = matches!(&talk.what, Said::Ask { answer: None, reply: None, .. });

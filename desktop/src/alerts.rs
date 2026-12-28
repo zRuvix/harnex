@@ -42,10 +42,10 @@ pub fn note(title: &str, text: &str) {
 
 /// Shows it. Pressing it leads to the chat of whoever called.
 #[cfg(windows)]
-pub fn show(app: &AppHandle, project: &str, alert: &Alert) {
-    use tauri_winrt_notification::Toast;
+pub fn show(app: &AppHandle, project: &str, alert: &Alert, rings: bool) {
+    use tauri_winrt_notification::{Sound, Toast};
     let (app, to) = (app.clone(), serde_json::json!({ "project": project, "agent": alert.agent }));
-    let shown = Toast::new(ID).title(&alert.title).text1(&alert.text).on_activated(move |_| {
+    let shown = Toast::new(ID).title(&alert.title).text1(&alert.text).sound(rings.then_some(Sound::Default)).on_activated(move |_| {
         open(&app, &to);
         Ok(())
     }).show();
@@ -55,10 +55,16 @@ pub fn show(app: &AppHandle, project: &str, alert: &Alert) {
 }
 
 #[cfg(not(windows))]
-pub fn show(app: &AppHandle, project: &str, alert: &Alert) {
+pub fn show(app: &AppHandle, project: &str, alert: &Alert, rings: bool) {
     let (app, to) = (app.clone(), serde_json::json!({ "project": project, "agent": alert.agent }));
     let mut note = notify_rust::Notification::new();
     note.appname("Harnex").summary(&alert.title).body(&alert.text).action("default", "Open");
+    #[cfg(target_os = "linux")]
+    note.hint(notify_rust::Hint::SuppressSound(!rings));
+    #[cfg(target_os = "macos")]
+    if rings {
+        note.sound_name("default");
+    }
     // Waiting for the answer blocks, on some systems for as long as it is shown.
     std::thread::spawn(move || match note.show() {
         #[cfg(target_os = "linux")]

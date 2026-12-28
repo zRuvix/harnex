@@ -48,6 +48,7 @@ pub(crate) fn routes() -> Router<App> {
         .route("/agents", post(add_agent))
         .route("/agents/{agent}", patch(edit_agent).delete(drop_agent))
         .route("/agents/{agent}/stop", post(stop_agent))
+        .route("/agents/{agent}/fresh", post(start_over))
         .route("/agents/{agent}/warm", post(warm_agent))
         .route("/agents/{agent}/bring", post(bring))
         .route("/tasks", post(add_task))
@@ -126,6 +127,7 @@ async fn hello(State(app): State<App>) -> Answer {
         "folded": app.engine.store.setting::<Vec<String>>("folded").map_err(Error::from)?.unwrap_or_default(),
         "tell": app.engine.tell_about(),
         "discord": app.engine.discord(),
+        "sounds": app.engine.store.setting::<Value>("sounds").map_err(Error::from)?,
         "servers": app.engine.servers(),
         "stopAtLimit": app.engine.store.setting::<bool>("stopAtLimit").map_err(Error::from)?.unwrap_or(true),
     }))
@@ -180,6 +182,10 @@ async fn settings(State(app): State<App>, Json(new): Json<Value>) -> Answer {
     }
     if let Some(tell) = new.get("tell").and_then(|tell| serde_json::from_value::<harnex_engine::Tell>(tell.clone()).ok()) {
         app.engine.store.save_setting("tell", &tell).map_err(Error::from)?;
+    }
+    // What the sounds are is the business of the page. Only whether there are any counts here.
+    if let Some(sounds) = new.get("sounds").filter(|sounds| sounds["on"].is_boolean() && sounds.to_string().len() < 2000) {
+        app.engine.store.save_setting("sounds", sounds).map_err(Error::from)?;
     }
     if let Some(shows) = new.get("discord").and_then(|shows| serde_json::from_value(shows.clone()).ok()) {
         app.engine.show_on_discord(shows)?;
@@ -335,6 +341,10 @@ async fn add_agent(State(app): State<App>, Path(id): Path<String>, Json(new): Js
 }
 async fn edit_agent(State(app): State<App>, Path((id, agent)): Path<(String, String)>, Json(edit): Json<Value>) -> Answer {
     give(room(&app, &id).await?.edit_agent(&agent, &edit)?)
+}
+async fn start_over(State(app): State<App>, Path((id, agent)): Path<(String, String)>) -> Answer {
+    room(&app, &id).await?.start_over(&agent)?;
+    done()
 }
 async fn warm_agent(State(app): State<App>, Path((id, agent)): Path<(String, String)>) -> Answer {
     room(&app, &id).await?.warm(&agent);

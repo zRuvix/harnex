@@ -80,10 +80,13 @@ export async function projects(raw?: Overview[]) {
 let later = 0
 const projectsSoon = () => { later ||= window.setTimeout(() => { later = 0; void projects() }, 600) }
 
+/** An agent is through and says so to the person. */
+const answers = (talk: Talk) => talk.kind === 'say' && talk.to === YOU && talk.from !== YOU && !talk.typing
+
 /** Words go over the wires, and stay above whoever said them for as long as it takes to read them. */
 function goes(talk: Talk) {
   const { from, to } = talk
-  if (talk.kind === 'note' || talk.kind === 'ask') { if (talk.kind === 'ask') sfx.pop(); return }
+  if (talk.kind === 'note' || talk.kind === 'ask') { if (talk.kind === 'ask' && !talk.answer) sfx.ask(); return }
   const title = talk.kind === 'hand' ? talk.title : talk.kind === 'share' ? talk.name : undefined
   // What they do with each other lights up on the canvas.
   void board.send(from, to, colorOf(from), title && short(title, 40))
@@ -112,7 +115,10 @@ function hear(event: Event) {
   }
   if (event.project !== project) {
     if (event.type === 'talk' || event.type === 'changes' || event.type === 'task') projectsSoon()
-    if (event.type === 'talk' && event.data.kind === 'ask' && !event.data.answer) sfx.pop()
+    // Agents of other projects call as well.
+    if (event.type === 'talk' && event.data.kind === 'ask' && !event.data.answer) sfx.ask()
+    if (event.type === 'talk' && answers(event.data)) sfx.done()
+    if (event.type === 'mood' && event.data.mood === 'lost') sfx.fail()
     return
   }
   switch (event.type) {
@@ -129,6 +135,7 @@ function hear(event: Event) {
     case 'agentGone': set(({ agents, nodes, wires }) => ({ agents: agents.filter(({ id }) => id !== event.data), nodes: nodes.filter(({ id }) => id !== event.data), wires: wires.filter(({ a, b }) => a !== event.data && b !== event.data) })); break
     case 'mood': {
       const { id, mood } = event.data
+      if (mood === 'lost' && get().mood[id] !== 'lost') sfx.fail()
       set((state) => ({ mood: { ...state.mood, [id]: mood } }))
       break
     }
@@ -153,6 +160,7 @@ function hear(event: Event) {
       const talk = talkFrom(event.data)
       const old = get().talk.find(({ id }) => id === talk.id)
       set(({ talk: all }) => ({ talk: old ? all.map((each) => (each.id === talk.id ? talk : each)) : [...all, talk].slice(-300) }))
+      if (answers(talk) && (!old || !answers(old))) sfx.done()
       if (!old) goes(talk)
       else if (talk.kind === 'ask' && talk.answer && old.kind === 'ask' && !old.answer) void board.send(YOU, talk.from, '#ffffff')
       break

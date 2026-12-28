@@ -8,6 +8,7 @@ import type { Endpoint, Harness, Preset, Provider } from './data/harnesses'
 import type { Server } from './data/servers'
 import type { Item } from './parts/Menu'
 import { link } from './live/link'
+import { SOUNDS, type Sounds } from './data/sounds'
 
 /** `lost` means that its program stopped with an error. */
 export type Mood = 'idle' | 'talk' | 'work' | 'ask' | 'done' | 'waking' | 'lost'
@@ -133,7 +134,7 @@ export interface State {
   dots: boolean
   map: boolean
   wireStyle: WireStyle
-  sound: boolean
+  sounds: Sounds
   wheelZoom: boolean
   askRun: boolean
   stopAtLimit: boolean
@@ -167,7 +168,7 @@ let state: State = {
   says: {},
   words: {}, plans: ATLAS.plans ?? {}, helpers: [], seen: {}, harnesses: [], presets: [], provider: null, endpoints: [], servers: [], mainApp: '', atOnce: 0, browserWindow: false, folded: [], part: 'programs', program: null,
   picked: [], wire: null, pair: null, paused: false, tool: 'pick', terms: [], shells: [], term: '', drawer: false, sizes: {}, panel: wide, side: typeof innerWidth === 'undefined' || innerWidth > 1240, list: wide, menu: null, naming: null, task: null, carry: null, over: null, wheelZoom: false,
-  snap: true, dots: true, map: wide, wireStyle: 'step', sound: false, askRun: true, stopAtLimit: true,
+  snap: true, dots: true, map: wide, wireStyle: 'step', sounds: SOUNDS, askRun: true, stopAtLimit: true,
 }
 
 const listeners = new Set<() => void>()
