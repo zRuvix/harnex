@@ -58,7 +58,7 @@ const COLORS = { background: '#0d0d0d', foreground: '#e9e9e9', cursor: '#ffffff'
 function Screen({ term: { id, ended } }: { term: Term }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const term = new Terminal({ fontFamily: "'Geist Mono Variable', monospace", fontSize: 13.5, lineHeight: 1.25, theme: COLORS, cursorBlink: true, scrollback: 8000, allowProposedApi: false, minimumContrastRatio: 4.5 })
+    const term = new Terminal({ fontFamily: "'Geist Mono Variable', monospace", fontSize: 12.5, lineHeight: 1.25, theme: COLORS, cursorBlink: true, scrollback: 8000, allowProposedApi: false, minimumContrastRatio: 4.5 })
     const fits = new FitAddon()
     term.loadAddon(fits)
     term.loadAddon(new WebLinksAddon((event, url) => { event.preventDefault(); window.open(url, '_blank', 'noopener') }))

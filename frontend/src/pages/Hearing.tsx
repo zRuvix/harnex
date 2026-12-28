@@ -45,7 +45,7 @@ export function Hearing() {
       <Row name="Only when I look elsewhere" about="Agents are quiet while Harnex is the window in front."><Toggle on={sounds.away} label="Only when I look elsewhere" onChange={(away) => change({ away })} /></Row>
       <section className="key-group"><h2>Agents</h2>{NEWS.map(row)}</section>
       <section className="key-group"><h2>What you do</h2>{CLICKS.map(row)}</section>
-      <button type="button" className="text-key" onClick={() => { heard.current = SOUNDS.volume; set({ sounds: SOUNDS }) }}>Back to how it was</button>
+      <button type="button" className="text-key sound-back" onClick={() => { heard.current = SOUNDS.volume; set({ sounds: SOUNDS }) }}>Back to how it was</button>
     </>}
   </>
 }

@@ -83,5 +83,5 @@ function Window({ limit }: { limit: Limit }) {
 export function showPlans() {
   const box = document.querySelector('.plan-key')?.getBoundingClientRect()
   const low = !!box && box.top > innerHeight / 2
-  set({ planBox: get().planBox ? null : low ? { left: box.left, bottom: innerHeight - box.top + 6 } : { left: box?.left ?? innerWidth, top: 56 } })
+  set({ planBox: get().planBox ? null : low ? { left: box.left, bottom: innerHeight - box.top + 6 } : { left: box?.left ?? innerWidth, top: (box?.bottom ?? 50) + 6 } })
 }

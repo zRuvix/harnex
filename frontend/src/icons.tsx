@@ -112,7 +112,11 @@ function pictureOf(name: Logo) {
 }
 
 /** The logo of a program keeps its own colors. Everything else is drawn in the color of the words around it. */
-export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
+/** Icons get smaller with everything else, see `compact.ts`. */
+const PART = typeof innerWidth === 'undefined' || innerWidth > 900 ? 0.86 : 1
+
+export function Icon({ name, size: full = 20 }: { name: IconName; size?: number }) {
+  const size = Math.round(full * PART)
   if (name in LOGOS) {
     const { box, body } = LOGOS[name as Logo]
     // Those with names inside would mix them up when there are two on a page, so they are pictures. That is also faster.
