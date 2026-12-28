@@ -9,9 +9,9 @@ const H = 800
 const HELD = new Set(['Shift', 'Enter', 'Tab', 'Backspace', 'Delete', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'])
 
 export function Live({ tab }: { tab: Tab }) {
-  const { id, owner, taken, busy, doing } = tab
+  const { id, owner, taken, holds, busy, doing } = tab
   return <>
-    {link.on ? <View id={id} name={nameOf(owner)} taken={taken} /> : <Shot tab={tab} />}
+    {link.on ? <View id={id} name={nameOf(owner)} taken={taken} holds={taken && !!holds} /> : <Shot tab={tab} />}
     {busy && !taken && doing && <Pointer doing={doing} name={nameOf(owner)} />}
   </>
 }
@@ -24,7 +24,7 @@ function Pointer({ doing, name }: { doing: Doing; name: string }) {
 }
 
 /** The page itself, picture by picture. */
-function View({ id, name, taken }: { id: string; name: string; taken: boolean }) {
+function View({ id, name, taken, holds }: { id: string; name: string; taken: boolean; holds: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const line = useRef<WebSocket | null>(null)
   const [there, setThere] = useState(false)
@@ -58,7 +58,7 @@ function View({ id, name, taken }: { id: string; name: string; taken: boolean })
   const send = (what: object) => { if (taken && line.current?.readyState === 1) line.current.send(JSON.stringify(what)) }
   const place = (event: { clientX: number; clientY: number }) => { const box = canvas.current!.getBoundingClientRect(); return { x: Math.round(((event.clientX - box.left) / box.width) * W), y: Math.round(((event.clientY - box.top) / box.height) * H) } }
   // Of many moves in a row only some are sent, and always the last one.
-  const move = useRef<{ at: number; wait?: number; say?: { do: 'move'; x: number; y: number; held: number } }>({ at: 0 })
+  const move = useRef<{ at: number; wait?: number; say?: { do: 'move'; x: number; y: number; held: number } | { do: 'look'; dx: number; dy: number; held: number } }>({ at: 0 })
   const moves = () => { const { say, wait } = move.current; clearTimeout(wait); if (say) send(say); move.current = { at: performance.now() } }
   // Presses that follow each other quickly count, so that a word can be picked with two of them.
   const last = useRef({ at: 0, x: 0, y: 0, button: 0, count: 0 })
@@ -66,6 +66,26 @@ function View({ id, name, taken }: { id: string; name: string; taken: boolean })
   /** Keys that are down come up, or the page would think that they are held for good. */
   const letGo = () => { for (const key of keys.current) send({ do: 'held', key, down: false }); keys.current.clear() }
   const BUTTON = [0, 2, 1]
+  // A game gets the mouse the way it would in any browser: how far it goes, and not where it is.
+  const [locked, setLocked] = useState(false)
+  const spot = useRef({ x: W / 2, y: H / 2 })
+  // Without a press just before, the window does not give it. Then the next press asks again.
+  const lock = () => { void Promise.resolve(canvas.current?.requestPointerLock()).catch(() => {}) }
+  useEffect(() => {
+    if (!holds) return
+    let had = false
+    const change = () => {
+      const has = document.pointerLockElement === canvas.current
+      setLocked(has)
+      moves()
+      // The person pressed Esc, so the game hears that it lost the mouse.
+      if (had && !has) { letGo(); send({ do: 'free' }) }
+      had = has
+    }
+    document.addEventListener('pointerlockchange', change)
+    lock()
+    return () => { document.removeEventListener('pointerlockchange', change); setLocked(false); if (document.pointerLockElement === canvas.current) document.exitPointerLock() }
+  }, [holds])
   useEffect(() => {
     const element = canvas.current!
     const onWheel = (event: WheelEvent) => { if (!taken) return; event.preventDefault(); send({ do: 'wheel', ...place(event), dx: event.deltaX, dy: event.deltaY }) }
@@ -82,21 +102,31 @@ function View({ id, name, taken }: { id: string; name: string; taken: boolean })
           event.currentTarget.focus()
           event.currentTarget.setPointerCapture(event.pointerId)
           moves()
-          const { x, y } = place(event)
+          if (holds && !locked) lock()
+          const { x, y } = locked ? spot.current : place(event)
+          spot.current = { x, y }
           const { at, count, ...old } = last.current
           const again = event.timeStamp - at < 400 && old.button === event.button && Math.abs(old.x - x) < 6 && Math.abs(old.y - y) < 6
           last.current = { at: event.timeStamp, x, y, button: event.button, count: again ? (count % 3) + 1 : 1 }
           send({ do: 'down', x, y, button: BUTTON[event.button], count: last.current.count })
         }}
-        onPointerUp={(event) => { moves(); if (event.button <= 2) send({ do: 'up', ...place(event), button: BUTTON[event.button], count: last.current.count }) }}
-        onPointerMove={(event) => { move.current.say = { do: 'move', ...place(event), held: event.buttons & 7 }; if (performance.now() - move.current.at > 15) moves(); else move.current.wait ??= window.setTimeout(moves, 15) }}
+        onPointerUp={(event) => { moves(); if (event.button <= 2) send({ do: 'up', ...(locked ? spot.current : place(event)), button: BUTTON[event.button], count: last.current.count }) }}
+        onPointerMove={(event) => {
+          const held = event.buttons & 7
+          const before = move.current.say
+          move.current.say = locked ? { do: 'look', dx: event.movementX + (before?.do === 'look' ? before.dx : 0), dy: event.movementY + (before?.do === 'look' ? before.dy : 0), held } : { do: 'move', ...place(event), held }
+          if (performance.now() - move.current.at > 15) moves(); else move.current.wait ??= window.setTimeout(moves, 15)
+        }}
         onPaste={(event) => { const text = event.clipboardData.getData('text'); if (text) send({ do: 'text', text }) }}
         onKeyDown={(event) => {
           if (!taken || event.nativeEvent.isComposing) return
           if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') return
           event.stopPropagation()
           event.preventDefault()
-          const alone = !event.ctrlKey && !event.metaKey && !event.altKey
+          // Held down, a key says so again and again. A game would jump or duck each time.
+          if (locked && event.repeat) return
+          if (locked && (event.key === 'Control' || event.key === 'Alt')) { keys.current.add(event.key); send({ do: 'held', key: event.key, down: true }); return }
+          const alone = locked || (!event.ctrlKey && !event.metaKey && !event.altKey)
           // These go down and come up like on a keyboard, for games and the like.
           if (alone && (/^[a-z0-9 ]$/i.test(event.key) || HELD.has(event.key)) && !(event.shiftKey && HELD.has(event.key) && event.key !== 'Shift')) { keys.current.add(event.key); send({ do: 'held', key: event.key, down: true }) }
           else if (event.key.length === 1 && alone) send({ do: 'text', text: event.key })
@@ -107,6 +137,7 @@ function View({ id, name, taken }: { id: string; name: string; taken: boolean })
           // With Shift let go first, a letter comes up as another one than went down.
           for (const key of keys.current) if (key.toLowerCase() === event.key.toLowerCase()) { keys.current.delete(key); send({ do: 'held', key, down: false }) }
         }} />
+      {holds && <p key={String(locked)} className="browser-hold">{locked ? <>The page has your mouse. <kbd>Esc</kbd> gives it back</> : 'Press the page to play'}</p>}
       {!there && <p className="browser-wait">Waiting for the first picture</p>}
     </>
   )

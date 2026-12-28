@@ -22,11 +22,11 @@ const SHOP: &str = r#"<!doctype html><title>Shop</title><body>
 /// Tells what mouse and keys do to it.
 const PLAY: &str = r#"<!doctype html><title>Play</title><body style="height:700px;margin:0"><pre id=out></pre><script>
 const said = {}, say = (what, words) => { said[what] = words; out.textContent = Object.entries(said).map(([what, words]) => what + ' ' + words).join('\n') }
-let from, since
+let from, since, far = 0
 say('requestPointerLock is ours', !/native code/.test(Element.prototype.requestPointerLock))
 addEventListener('mousedown', (event) => { if (!event.button) from = event.x + ',' + event.y })
 addEventListener('mouseup', (event) => { if (!event.button) say('drag', from + ' to ' + event.x + ',' + event.y + ' held ' + said.held) })
-addEventListener('mousemove', (event) => { if (event.buttons) said.held = event.buttons; if (document.pointerLockElement) say('moved', event.movementX + ',' + event.movementY) })
+addEventListener('mousemove', (event) => { if (event.buttons) said.held = event.buttons; if (document.pointerLockElement) { far += event.movementX; say('moved', event.movementX + ',' + event.movementY); say('far', far) } })
 addEventListener('contextmenu', (event) => { event.preventDefault(); say('menu', event.x + ',' + event.y) })
 addEventListener('dblclick', (event) => say('double', event.x + ',' + event.y))
 addEventListener('keydown', (event) => { if (!event.repeat) since = performance.now(); if (event.key === 'l') document.body.requestPointerLock() })
@@ -143,6 +143,18 @@ async fn an_agent_uses_a_page() {
     tab.hand(Hand::Move, (430.0, 310.0), None).await.unwrap();
     let said = seen().await;
     assert!(["locked true", "moved 30,10", "requestPointerLock is ours true"].iter().all(|what| said.contains(what)), "{said}");
+    // The person plays: the mouse goes on without an end, and they get it back.
+    assert!(tab.info().holds);
+    tab.take(true);
+    for _ in 0..3 {
+        tab.input(Input::Look { dx: 900.0, dy: -7.0, held: 0 }).await.unwrap();
+    }
+    assert!(seen().await.contains("moved 900,-7") && seen().await.contains("far 3080"), "{}", seen().await);
+    tab.input(Input::Free).await.unwrap();
+    assert!(seen().await.contains("locked false"), "{}", seen().await);
+    assert!(!tab.info().holds);
+    tab.take(false);
+    tab.press("l", Duration::ZERO).await.unwrap();
     tab.press("Escape", Duration::ZERO).await.unwrap();
     assert!(seen().await.contains("locked false"), "{}", seen().await);
     // A frame of another site has a process of its own, and its fence too.

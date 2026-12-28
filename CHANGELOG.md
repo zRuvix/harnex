@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Playing in the browser:** when you take control and press into a game, it gets your mouse like in any browser. You can turn without an end, nothing jumps, and Esc gives the mouse back.
 - **Sounds:** a short tune when an agent has a question, is done or stopped with an error, and quiet ones for messages and the canvas for those who want them. Four kinds to choose from, with the volume and a button to try each one, in the settings under Sounds.
 - **No more getting stuck after many pictures:** a program sends every picture of a chat along when it starts again. Pictures of pages are much smaller now, so long chats go on where they took minutes or never came back before.
 - **When nothing comes:** after 90 seconds without a word from a program the chat tells you.

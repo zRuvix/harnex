@@ -19,6 +19,18 @@ use url::Url;
 const SCRIPT: &str = include_str!("page.js");
 /// Goes into every page before anything of its own, see there.
 const FENCE: &str = include_str!("fence.js");
+/// What the fence says it with when a page wants the mouse, or gives it back.
+const HOLDS: &str = "harnexHolds";
+/// Moves the mouse of a page that holds it. False when it does not any more.
+const LOOK: &str = "function(dx, dy, held) {
+    const at = document.pointerLockElement;
+    if (!at) return false;
+    const box = at.getBoundingClientRect();
+    const how = { bubbles: true, cancelable: true, composed: true, view: window, movementX: dx, movementY: dy, buttons: held, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 };
+    at.dispatchEvent(new PointerEvent('pointermove', { ...how, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+    at.dispatchEvent(new MouseEvent('mousemove', how));
+    return true;
+}";
 const AURA: &str = include_str!("aura.js");
 /// A page counts as at rest when nothing in it changed for this long.
 const STILL: u64 = 45;
@@ -50,6 +62,8 @@ pub struct TabInfo {
     pub loading: bool,
     /// The person has the mouse. The agent waits.
     pub taken: bool,
+    /// A game or the like wants the mouse for itself.
+    pub holds: bool,
     /// The agent is using it. It stays so until its turn is over, and not only for each press.
     pub busy: bool,
     /// What it did last, and where.
@@ -80,6 +94,10 @@ pub struct Frame {
 pub enum Input {
     /// `held` are the buttons that are down, the way a page counts them.
     Move { x: f64, y: f64, #[serde(default)] held: u8 },
+    /// How far the mouse went, for a page that holds it.
+    Look { dx: f64, dy: f64, #[serde(default)] held: u8 },
+    /// The person wants the mouse back from the page.
+    Free,
     Down { x: f64, y: f64, #[serde(default)] button: u8, #[serde(default = "one")] count: u8 },
     Up { x: f64, y: f64, #[serde(default)] button: u8, #[serde(default = "one")] count: u8 },
     Wheel { x: f64, y: f64, dx: f64, dy: f64 },
@@ -106,6 +124,8 @@ struct State {
     info: Mutex<TabInfo>,
     /// The world in which `page.js` runs. A new page needs a new one.
     world: Mutex<Option<i64>>,
+    /// The page or the frame that wants the mouse: its session and its world.
+    holder: Mutex<Option<(String, i64)>>,
     closed: AtomicBool,
     watchers: AtomicUsize,
     frames: broadcast::Sender<Arc<Frame>>,
@@ -125,6 +145,14 @@ struct State {
 }
 
 impl State {
+    /// Who has the mouse now, or that nobody has it any more.
+    fn holds(&self, who: Option<(String, i64)>) {
+        let is = who.is_some();
+        *self.holder.lock().unwrap() = who;
+        if std::mem::replace(&mut self.info.lock().unwrap().holds, is) != is {
+            let _ = self.changed.send(());
+        }
+    }
     fn stir(&self) {
         self.stirred.send_modify(|count| *count += 1);
     }
@@ -154,6 +182,7 @@ impl Tab {
         let state = Arc::new(State {
             info: Mutex::new(TabInfo { id: format!("{owner}:{number}"), number, owner: owner.into(), url: "about:blank".into(), ..TabInfo::default() }),
             world: Mutex::default(),
+            holder: Mutex::default(),
             closed: AtomicBool::default(),
             watchers: AtomicUsize::default(),
             frames: broadcast::channel(2).0,
@@ -172,6 +201,7 @@ impl Tab {
             ("Page.enable", json!({})),
             ("Network.enable", json!({})),
             ("Runtime.enable", json!({})),
+            ("Runtime.addBinding", json!({ "name": HOLDS })),
             ("Page.addScriptToEvaluateOnNewDocument", json!({ "source": FENCE, "runImmediately": true })),
             ("Target.setAutoAttach", frames()),
             ("Page.setLifecycleEventsEnabled", json!({ "enabled": true })),
@@ -676,6 +706,8 @@ impl Tab {
         let acts = matches!(input, Input::Up { .. } | Input::Key { .. } | Input::Held { down: false, .. });
         match input {
             Input::Move { x, y, held } => drop(self.mouse("mouseMoved", x, y, 0, held & 7, 0).await?),
+            Input::Look { dx, dy, held } => self.held_page(LOOK, json!([{ "value": dx }, { "value": dy }, { "value": held & 7 }])).await?,
+            Input::Free => self.held_page("function() { document.exitPointerLock(); return true; }", json!([])).await?,
             Input::Down { x, y, button, count } => drop(self.mouse("mousePressed", x, y, button.min(2), 1 << button.min(2), count).await?),
             Input::Up { x, y, button, count } => drop(self.mouse("mouseReleased", x, y, button.min(2), 0, count).await?),
             Input::Wheel { x, y, dx, dy } => drop(self.ask("Input.dispatchMouseEvent", json!({ "type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy })).await?),
@@ -690,6 +722,16 @@ impl Tab {
                 tokio::time::sleep(Duration::from_millis(300)).await;
                 call(&tab.wire, &tab.session, &tab.state).await;
             });
+        }
+        Ok(())
+    }
+
+    /// Runs something in the page that holds the mouse, which may be a frame of another site.
+    async fn held_page(&self, what: &str, with: Value) -> Result<()> {
+        let Some((session, world)) = self.state.holder.lock().unwrap().clone() else { return Ok(()) };
+        let answer = self.wire.ask(&session, "Runtime.callFunctionOn", json!({ "functionDeclaration": what, "executionContextId": world, "arguments": with, "returnByValue": true })).await;
+        if !answer.is_ok_and(|answer| answer["result"]["value"] == true) {
+            self.state.holds(None);
         }
         Ok(())
     }
@@ -813,27 +855,38 @@ fn frames() -> Value {
 }
 
 /// Puts the fence around a frame of another site, and around those inside of it.
-fn fence(wire: Wire, session: String) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+fn fence(wire: Wire, session: String, state: Arc<State>) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
     Box::pin(async move {
         let mut events = wire.listen(&session);
         let _ = tokio::join!(biased;
             wire.ask(&session, "Page.enable", json!({})),
+            wire.ask(&session, "Runtime.enable", json!({})),
+            wire.ask(&session, "Runtime.addBinding", json!({ "name": HOLDS })),
             wire.ask(&session, "Page.addScriptToEvaluateOnNewDocument", json!({ "source": FENCE, "runImmediately": true })),
             wire.ask(&session, "Target.setAutoAttach", frames()),
             wire.ask(&session, "Runtime.runIfWaitingForDebugger", json!({}))
         );
         while let Some(event) = events.recv().await {
-            inner(&wire, &event);
+            inner(&wire, &session, &state, &event);
         }
     })
 }
 
 /// Frames that come and go.
-fn inner(wire: &Wire, event: &Event) {
+fn inner(wire: &Wire, mine: &str, state: &Arc<State>, event: &Event) {
     let session = event.params["sessionId"].as_str().unwrap_or_default();
     match event.method.as_str() {
-        "Target.attachedToTarget" => drop(tokio::spawn(fence(wire.clone(), session.into()))),
-        "Target.detachedFromTarget" => wire.forget(session),
+        "Target.attachedToTarget" => drop(tokio::spawn(fence(wire.clone(), session.into(), state.clone()))),
+        "Target.detachedFromTarget" => {
+            if state.holder.lock().unwrap().as_ref().is_some_and(|(holder, _)| holder == session) {
+                state.holds(None);
+            }
+            wire.forget(session);
+        }
+        "Runtime.bindingCalled" if event.params["name"] == HOLDS => {
+            let world = event.params["executionContextId"].as_i64().unwrap_or_default();
+            state.holds((event.params["payload"] == "yes").then(|| (mine.into(), world)));
+        }
         _ => {}
     }
 }
@@ -865,7 +918,7 @@ async fn hear(wire: Wire, session: String, state: Arc<State>, mut events: mpsc::
     };
     let mut main = String::new();
     while let Some(event) = events.recv().await {
-        inner(&wire, &event);
+        inner(&wire, &session, &state, &event);
         let Event { method, params } = event;
         match method.as_str() {
             "Page.screencastFrame" => {
@@ -884,7 +937,9 @@ async fn hear(wire: Wire, session: String, state: Arc<State>, mut events: mpsc::
                 info.url = params["frame"]["url"].as_str().unwrap_or_default().into();
                 info.title.clear();
                 info.loading = true;
+                info.holds = false;
                 drop(info);
+                *state.holder.lock().unwrap() = None;
                 state.stir();
                 let _ = state.changed.send(());
             }
