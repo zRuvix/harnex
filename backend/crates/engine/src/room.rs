@@ -32,6 +32,8 @@ pub(crate) struct State {
     pub turns: HashMap<String, Turn>,
     /// Those that agents started themselves.
     pub helpers: Vec<Helper>,
+    /// The model each one runs with right now, in words for people.
+    pub models: HashMap<String, String>,
     /// What each one is saying right now.
     pub words: BTreeMap<String, String>,
     /// Who waits for an answer, and for which of its tasks. Such a task is not done yet.
@@ -84,7 +86,7 @@ impl Room {
                     store.save_talk(&id, &mut talk)?;
                 }
         }
-        let state = State { agents: store.agents(&id)?, tasks: store.tasks(&id)?, canvas: store.canvas(&id)?, logs: store.logs(&id)?, files: store.files(&id)?, project, moods: BTreeMap::new(), asks: HashMap::new(), runners: HashMap::new(), turns: HashMap::new(), helpers: vec![], words: BTreeMap::new(), plans: BTreeMap::new(), waiting: vec![], calls: vec![], checked: HashMap::new(), looks: HashMap::new() };
+        let state = State { agents: store.agents(&id)?, tasks: store.tasks(&id)?, canvas: store.canvas(&id)?, logs: store.logs(&id)?, files: store.files(&id)?, project, moods: BTreeMap::new(), asks: HashMap::new(), runners: HashMap::new(), turns: HashMap::new(), helpers: vec![], models: HashMap::new(), words: BTreeMap::new(), plans: BTreeMap::new(), waiting: vec![], calls: vec![], checked: HashMap::new(), looks: HashMap::new() };
         Ok(Arc::new(Self { id, work, engine: engine.clone(), state: Mutex::new(state), stirred: watch::Sender::new(0) }))
     }
 
@@ -246,7 +248,8 @@ impl Room {
     // Talk --------------------------------------------------------------------------
 
     pub(crate) fn talk(&self, from: &str, to: &str, what: Said) -> Result<Talk> {
-        let mut talk = Talk { id: 0, at: now(), from: from.into(), to: to.into(), what };
+        let model = if matches!(what, Said::Say { .. }) { self.state().models.get(from).cloned() } else { None };
+        let mut talk = Talk { id: 0, at: now(), from: from.into(), to: to.into(), model, what };
         self.save_talk(&mut talk)?;
         Ok(talk)
     }

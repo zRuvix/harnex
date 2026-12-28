@@ -596,6 +596,9 @@ async fn harnex_has_an_agent_of_its_own() {
     assert!(text.contains("echo it-ran"), "{text}");
     desk.here("POST", &format!("/asks/{ask}"), json!("yes")).await;
     desk.until("it is through", |all| task(all, "Make two")["done"] == 1.0 && all["talk"].to_string().contains("Two is a number now.")).await;
+    let all = desk.here("GET", "", json!({})).await;
+    let said = all["talk"].as_array().unwrap().iter().find(|talk| talk["text"] == "Two is a number now.").unwrap();
+    assert!(said["model"].as_str().is_some_and(|model| model.starts_with("small")), "{said}");
     let changes = desk.here("GET", "/changes", json!({})).await;
     assert_eq!((changes[0]["by"].as_str(), changes[0]["files"][0]["path"].as_str()), (Some("hex"), Some("a.txt")));
     assert_eq!(std::fs::read_to_string(desk.folder.path().join("shop/a.txt")).unwrap(), "one\ntwo\nthree\n");

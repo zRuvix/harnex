@@ -323,7 +323,7 @@ mod tests {
         assert!(task.id > 0);
         task.give(YOU, "a", 1);
         store.save_task("p", &mut task).unwrap();
-        let mut talk = Talk { id: 0, at: 9, from: YOU.into(), to: "a".into(), what: Said::Say { text: "Hello".into(), typing: false } };
+        let mut talk = Talk { id: 0, at: 9, from: YOU.into(), to: "a".into(), model: None, what: Said::Say { text: "Hello".into(), typing: false } };
         store.save_talk("p", &mut talk).unwrap();
         drop(store);
 

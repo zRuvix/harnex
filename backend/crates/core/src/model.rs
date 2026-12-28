@@ -222,6 +222,10 @@ pub struct Talk {
     pub at: i64,
     pub from: Id,
     pub to: Id,
+    /// The model that said it and how hard it thought, like `6.2 Sol · Medium`. The agent may have
+    /// another one by now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     #[serde(flatten)]
     pub what: Said,
 }
@@ -477,7 +481,7 @@ mod tests {
 
     #[test]
     fn talk_reads_the_way_the_app_writes_it() {
-        let talk = Talk { id: 1, at: 2, from: "a".into(), to: YOU.into(), what: Said::Say { text: "Hi".into(), typing: false } };
+        let talk = Talk { id: 1, at: 2, from: "a".into(), to: YOU.into(), model: None, what: Said::Say { text: "Hi".into(), typing: false } };
         let json = serde_json::to_value(&talk).unwrap();
         assert_eq!(json["kind"], "say");
         assert_eq!(serde_json::from_value::<Talk>(json).unwrap(), talk);

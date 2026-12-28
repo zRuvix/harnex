@@ -4,7 +4,7 @@ use crate::{
     Error, Result, prompt,
     room::{Room, Turn},
 };
-use harnex_agents::{Block, Incoming, Link, Tool, ToolState};
+use harnex_agents::{Block, Incoming, Link, Opt, Tool, ToolState};
 use harnex_core::{Change, ChangeSet, ChangeState, Check, Mood, Right, Said, Task, Usage, YOU, now, rules};
 use std::{
     collections::{HashMap, VecDeque},
@@ -388,6 +388,13 @@ impl Worker {
             let opened = link.open(&copy, Some(&tools), &rules, agent.may, agent.session.as_deref()).await;
             engine.saw(&agent.app, &opened);
             let opened = opened?;
+            {
+                let mut state = self.room.state();
+                match in_use(&opened.options) {
+                    Some(model) => state.models.insert(self.agent.clone(), model),
+                    None => state.models.remove(&self.agent),
+                };
+            }
             self.cost = 0.0;
             self.room.log(&self.agent, if opened.resumed { "Goes on where it was" } else { "Connected" });
             self.live = Some(Live { link, session: opened.session, incoming, rules: (!opened.knows_rules && !opened.resumed).then_some(rules), used: false });
@@ -666,6 +673,16 @@ struct Hears {
     flush: tokio::time::Instant,
 }
 
+/// The model and how hard it thinks, by the names people know: `6.2 Sol · Medium`.
+fn in_use(options: &[Opt]) -> Option<String> {
+    let names: Vec<&str> = ["model", "effort"].iter().filter_map(|kind| {
+        let option = options.iter().find(|option| option.kind == *kind)?;
+        let name = option.choices.iter().find(|choice| choice.value == option.value).map_or(option.value.as_str(), |choice| choice.name.as_str());
+        (!name.is_empty()).then_some(name)
+    }).collect();
+    (!names.is_empty()).then(|| names.join(" · "))
+}
+
 /// How long words wait for more words. Shorter than anybody can see.
 const FLUSH: Duration = Duration::from_millis(45);
 
@@ -719,6 +736,8 @@ impl Hears {
         // Words between two tools are thinking out loud. Only the last ones are the answer.
         if !outcome.said.trim().is_empty() {
             self.room.thought(&self.agent, &outcome.said);
+            // They are in the log now, and would be there twice.
+            self.room.show_words(&self.agent, "", true);
         }
         outcome.said.clear();
         self.unsent.clear();
