@@ -164,10 +164,10 @@ impl Work {
         let now = glance(folder, self.git.join("info/exclude"), false).await;
         let left = match left {
             Some(left) if left.glance.is_some() && left.glance == now => left,
-            Some(left) if self.untouched(folder, index).await => Left { glance: now.filter(|_| !left.hides), ..left },
+            // Two different looks mean that something changed, and git need not be asked whether.
+            Some(left) if (left.glance.is_none() || now.is_none()) && self.untouched(folder, index).await => Left { glance: now.filter(|_| !left.hides), ..left },
             _ => {
-                let state = self.save_all(folder, index, before, why).await?;
-                let hides = self.has_ignored(folder, index).await;
+                let (state, hides) = self.save_all(folder, index, before, why).await?;
                 Left { state, glance: now.filter(|_| !hides), hides }
             }
         };
@@ -184,24 +184,36 @@ impl Work {
         !run(look.args(["ls-files", "--cached", "--ignored", "--exclude-standard"]), None).await.is_ok_and(|names| names.is_empty())
     }
 
-    async fn save_all(&self, folder: &Path, index: &Path, before: Option<&str>, why: &str) -> Result<String> {
+    /// The state, and whether there are files in it that a glance does not see.
+    async fn save_all(&self, folder: &Path, index: &Path, before: Option<&str>, why: &str) -> Result<(String, bool)> {
         let mut add = self.command();
         add.arg("--git-dir").arg(&self.git).arg("--work-tree").arg(folder).current_dir(folder).env("GIT_INDEX_FILE", index);
-        run(add.args(["add", "--all", "--ignore-errors", "."]), None).await?;
+        add.args(["add", "--all", "--ignore-errors", "."]);
+        // A program may write a file just while git reads it, and git then gives up. A moment later it is done.
+        let mut wait = 50;
+        while let Err(why) = run(&mut add, None).await {
+            if wait > 400 {
+                return Err(why);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+            wait *= 2;
+        }
         let mut write = self.command();
         write.arg("--git-dir").arg(&self.git).env("GIT_INDEX_FILE", index);
-        let tree = String::from_utf8_lossy(&run(write.arg("write-tree"), None).await?).trim().to_string();
-        if let Some(before) = before
-            && self.word(["rev-parse", &format!("{before}^{{tree}}")]).await? == tree {
-                return Ok(before.into());
-            }
+        // None of these three needs another one, and to start git is what takes the time.
+        let old = async { match before { Some(before) => self.word(["rev-parse", &format!("{before}^{{tree}}")]).await.map(Some), None => Ok(None) } };
+        let (tree, old, hides) = tokio::join!(run(write.arg("write-tree"), None), old, self.has_ignored(folder, index));
+        let (tree, old) = (String::from_utf8_lossy(&tree?).trim().to_string(), old?);
+        if let Some(before) = before && old.as_ref() == Some(&tree) {
+            return Ok((before.into(), hides));
+        }
         let mut args = vec!["commit-tree".to_string(), tree, "-m".into(), why.into()];
         let parent = match before {
             Some(before) => Some(before.to_string()),
             None => self.named("refs/harnex/history").await,
         };
         args.extend(parent.into_iter().flat_map(|parent| ["-p".into(), parent]));
-        self.word(args).await
+        Ok((self.word(args).await?, hides))
     }
 
     /// The real folder as it is now.

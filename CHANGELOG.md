@@ -5,6 +5,7 @@
 - **Opening a project:** a new page with your last projects as large tiles, each with its own sign. Any other folder you choose in the window of your system, or of the file manager that you put in its place. `Ctrl O` opens it.
 - **Faster answers:** an agent gets to the model sooner, and many agents at once no longer wait for each other. Harnex looks at the files itself first, and asks Git only when something may have changed.
 - **Lighter agents:** HarneX Agent needs less memory and fewer threads, and no hidden console on Windows.
+- **While something is written:** a message no longer fails when a program writes a file in the moment that Harnex saves how the project looks.
 
 ## 0.2.5
 
