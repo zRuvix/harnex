@@ -45,8 +45,9 @@ impl Desk {
         stream.write_all(body).await.unwrap();
         let mut answer = vec![];
         // Where nobody reads what came with the question, the system may cut the line behind the answer.
+        // Windows has two words for that.
         if let Err(why) = stream.read_to_end(&mut answer).await {
-            assert!(why.kind() == std::io::ErrorKind::ConnectionReset && !answer.is_empty(), "{head}: {why}");
+            assert!(matches!(why.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted) && !answer.is_empty(), "{head}: {why}");
         }
         let at = answer.windows(4).position(|four| four == b"\r\n\r\n").unwrap();
         let head = String::from_utf8_lossy(&answer[..at]).into_owned();
@@ -390,7 +391,7 @@ async fn a_program_can_be_turned_off_and_on() {
     assert_eq!((is_off("claude"), is_off("codex")), (json!(true), json!(false)));
 
     // Nothing starts it: not a look at whether it works, and not a message.
-    let (status, why) = desk.ask("POST", "/api/harnesses/claude/check", b"{}").await;
+    let (status, why) = desk.ask("POST", "/api/harnesses/claude/check", b"").await;
     assert!(status == 422 && String::from_utf8_lossy(&why).contains("turned off"));
     desk.here("POST", "/agents", json!({ "id": "dee", "name": "Dee", "app": "claude" })).await;
     desk.here("POST", "/tell", json!({ "to": "dee", "text": "Hello" })).await;
