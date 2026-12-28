@@ -1,6 +1,6 @@
 # What is new
 
-## Next
+## 0.2.5
 
 - **A compact layout:** everything is smaller and closer together on a computer, so much more fits on the screen. The page of the browser is larger, and nothing covers it any more. On a phone it stays as it was.
 - **Playing in the browser:** when you take control and press into a game, it gets your mouse like in any browser. You can turn without an end, nothing jumps, and Esc gives the mouse back.
