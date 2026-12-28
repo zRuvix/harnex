@@ -211,6 +211,18 @@ impl Room {
         Ok(())
     }
 
+    /// Ends what it does and begins a new conversation in the same chat. What it changed stays, and it
+    /// is told what was said last. It is the way out when a program cannot go on with the old one.
+    pub fn start_over(&self, id: &str) -> Result<()> {
+        self.interrupt(id)?;
+        self.change_agent(id, |agent| agent.session = None)?;
+        if let Some(runner) = self.state().runners.get(id) {
+            runner.refresh();
+        }
+        self.log(id, "You started it fresh");
+        Ok(())
+    }
+
     /// Gives one agent what another one has changed so far, on top of what it has itself.
     pub async fn bring(&self, from: &str, to: &str) -> Result<Vec<String>> {
         let (giver, taker) = (self.agent(from)?, self.agent(to)?);

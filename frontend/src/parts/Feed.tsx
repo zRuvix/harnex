@@ -11,6 +11,8 @@ import { Media, seenAs } from './Look'
 import { Shared } from './Picture'
 import { Nine } from './Nine'
 import { Copy, Words } from './Words'
+import { Key } from './Ui'
+import { startFresh } from '../live/sync'
 
 type Part =
   | { kind: 'talk'; key: string; at: number; talk: Talk }
@@ -143,11 +145,13 @@ function Helpers({ agent, ids }: { agent: Id; ids: string[] }) {
 function Now({ id, busy }: { id: Id; busy: boolean }) {
   const words = useStore((state) => state.words[id])
   const waking = useStore((state) => state.mood[id] === 'waking')
+  const quiet = useStore((state) => !!state.logs[id]?.at(-1)?.text.startsWith('No word from it'))
   const from = useRef(0)
   if (!busy) from.current = 0
   else from.current ||= Date.now()
   return <>
     {words && <div className="theirs" data-live><Words text={words} by={id} /></div>}
+    {busy && quiet && <div className="quiet"><p>It may still be thinking. It can also be stuck, when the connection is slow or the chat became very long.</p><Key icon="reload" onClick={() => startFresh(id)}>Start fresh</Key><small>Keeps the chat and what it changed. Then send your message again.</small></div>}
     {busy && <p className="at-it"><Nine />{waking ? 'Starting' : words ? 'Writing' : 'Working'}<Since from={from.current} /></p>}
   </>
 }

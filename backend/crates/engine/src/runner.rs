@@ -5,9 +5,9 @@ use crate::{
     room::{Room, Turn},
 };
 use harnex_agents::{Block, Incoming, Link, Opt, Tool, ToolState};
-use harnex_core::{Change, ChangeSet, ChangeState, Check, Mood, Right, Said, Task, Usage, YOU, now, rules};
+use harnex_core::{Change, ChangeSet, ChangeState, Check, Mood, Right, Said, Talk, Task, Usage, YOU, now, rules};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -126,6 +126,8 @@ struct Live {
     incoming: mpsc::UnboundedReceiver<Incoming>,
     /// What it still has to be told about itself, when it could not take that as an instruction.
     rules: Option<String>,
+    /// The conversation is new to it, whatever was said in this chat before.
+    new: bool,
     /// It has had something to do.
     used: bool,
 }
@@ -397,7 +399,7 @@ impl Worker {
             }
             self.cost = 0.0;
             self.room.log(&self.agent, if opened.resumed { "Goes on where it was" } else { "Connected" });
-            self.live = Some(Live { link, session: opened.session, incoming, rules: (!opened.knows_rules && !opened.resumed).then_some(rules), used: false });
+            self.live = Some(Live { link, session: opened.session, incoming, rules: (!opened.knows_rules && !opened.resumed).then_some(rules), new: !opened.resumed, used: false });
             copy
         };
         Ok(copy)
@@ -409,7 +411,8 @@ impl Worker {
             live.used = true;
             // Kept only from here on: a conversation in which nothing was said cannot be gone on with.
             let session = live.session.clone();
-            if self.room.agent(&self.agent)?.session.as_ref() != Some(&session) {
+            // Not when the person asked for a new one while it was starting.
+            if !self.fresh.load(Ordering::Relaxed) && self.room.agent(&self.agent)?.session.as_ref() != Some(&session) {
                 self.room.change_agent(&self.agent, |agent| agent.session = Some(session))?;
             }
         }
@@ -429,12 +432,13 @@ impl Worker {
         let say = link.say(&session, &blocks);
         tokio::pin!(say);
         let mut outcome = Outcome::default();
-        let mut hears = Hears { room: self.room.clone(), agent: self.agent.clone(), copy, task, titles: HashMap::new(), steps: 0, context: 0, cost: self.cost, unsent: String::new(), fresh: true, flush: tokio::time::Instant::now() };
+        let mut hears = Hears { room: self.room.clone(), agent: self.agent.clone(), copy, task, titles: HashMap::new(), steps: 0, context: 0, cost: self.cost, unsent: String::new(), heard: tokio::time::Instant::now(), going: HashSet::new(), told: false, fresh: true, flush: tokio::time::Instant::now() };
         let turn = loop {
             tokio::select! {
                 biased;
                 () = tokio::time::sleep_until(hears.flush), if !hears.unsent.is_empty() => hears.show(),
                 Some(incoming) = live.incoming.recv() => hears.hear(incoming, &mut outcome),
+                () = tokio::time::sleep_until(hears.heard + QUIET), if !hears.told => hears.nothing(),
                 turn = &mut say => break turn,
                 Ok(()) = self.stop.changed() => {
                     link.stop(&session);
@@ -458,6 +462,7 @@ impl Worker {
             hears.hear(incoming, &mut outcome);
         }
         live.rules = None;
+        live.new = false;
         self.room.show_words(&self.agent, "", true);
         self.room.end_helpers(&self.agent, harnex_core::HelperState::Done);
         let mut usage = Usage { input: turn.input, output: turn.output, cost: (hears.cost - self.cost).max(0.0) };
@@ -479,6 +484,9 @@ impl Worker {
         let mut text = String::new();
         if let Some(rules) = self.live.as_ref().and_then(|live| live.rules.as_ref()) {
             text.push_str(&format!("{rules}\n---\n\n"));
+        }
+        if self.live.as_ref().is_some_and(|live| live.new) {
+            text.push_str(&before(&self.room.engine.store.talk(&self.room.id, 300)?, &self.agent));
         }
         // A message from the person alone reaches it as it was written, so that its own commands work.
         let plain = jobs.iter().all(|job| job.from == YOU && matches!(job.kind, Kind::Words { .. })) && text.is_empty();
@@ -669,6 +677,11 @@ struct Hears {
     cost: f64,
     /// Words that the app has not seen yet. They go out together, some twenty times a second.
     unsent: String,
+    /// When the program was last heard, and what it is in the middle of.
+    heard: tokio::time::Instant,
+    going: HashSet<String>,
+    /// The person knows that nothing comes.
+    told: bool,
     fresh: bool,
     flush: tokio::time::Instant,
 }
@@ -683,6 +696,35 @@ fn in_use(options: &[Opt]) -> Option<String> {
     (!names.is_empty()).then(|| names.join(" · "))
 }
 
+/// After this long without a sign the person gets to know. It can be thinking, but it can also be
+/// stuck with a connection or with a chat that became too large to send.
+const QUIET: Duration = Duration::from_secs(90);
+
+/// What was said in this chat, for a program that begins a new conversation in it. It ends with the
+/// last answer: what came after that is what it gets to do now.
+fn before(talk: &[Talk], agent: &str) -> String {
+    let mut lines: Vec<String> = vec![];
+    let mut left = 8000;
+    let said = talk.iter().rev().filter_map(|talk| match &talk.what {
+        Said::Say { text, .. } if talk.from == agent && talk.to == YOU => Some(("You", text)),
+        Said::Say { text, .. } if talk.from == YOU && talk.to == agent => Some(("The person", text)),
+        _ => None,
+    });
+    for (who, text) in said.skip_while(|(who, _)| *who != "You") {
+        let text: String = text.chars().take(1500).collect();
+        if text.len() > left {
+            break;
+        }
+        left -= text.len();
+        lines.push(format!("{who}: {text}\n"));
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+    lines.reverse();
+    format!("This chat went on for a while before, and you start over in it. What you changed is still in your folder. The last things that were said:\n\n{}\n---\n\n", lines.join("\n"))
+}
+
 /// How long words wait for more words. Shorter than anybody can see.
 const FLUSH: Duration = Duration::from_millis(45);
 
@@ -693,7 +735,22 @@ impl Hears {
         self.fresh = false;
     }
 
+    /// Nothing came for a while. That is fine while a command runs or the person is asked something.
+    fn nothing(&mut self) {
+        if !self.going.is_empty() || self.room.state().moods.get(&self.agent) == Some(&Mood::Ask) {
+            self.heard = tokio::time::Instant::now();
+            return;
+        }
+        self.told = true;
+        self.room.log(&self.agent, format!("No word from it for {} seconds", QUIET.as_secs()));
+    }
+
     fn hear(&mut self, incoming: Incoming, outcome: &mut Outcome) {
+        self.heard = tokio::time::Instant::now();
+        self.told = false;
+        if let Incoming::Tool(tool) = &incoming {
+            if tool.state == ToolState::Going { self.going.insert(tool.id.clone()); } else { self.going.remove(&tool.id); }
+        }
         match incoming {
             Incoming::Text(text) => {
                 outcome.said.push_str(&text);
@@ -874,6 +931,18 @@ mod tests {
         assert_eq!(check_name("npm run test -- --watch=false").as_deref(), Some("Tests"));
         assert_eq!(check_name("cargo build --release").as_deref(), Some("Builds"));
         assert_eq!(check_name("cat tests.md"), None);
+    }
+
+    #[test]
+    fn a_new_conversation_knows_what_was_said() {
+        let say = |from: &str, to: &str, text: &str| Talk { id: 0, at: 0, from: from.into(), to: to.into(), model: None, what: Said::Say { text: text.into(), typing: false } };
+        assert_eq!(before(&[say(YOU, "a", "Make a hat")], "a"), "");
+        let text = before(&[say(YOU, "a", "Make a hat"), say("b", YOU, "Other"), say("a", YOU, "Made it red"), say(YOU, "a", "Now blue")], "a");
+        assert!(text.contains("The person: Make a hat\n\nYou: Made it red"), "{text}");
+        assert!(!text.contains("Other") && !text.contains("Now blue"), "{text}");
+        let long: Vec<Talk> = (0..40).map(|n| say("a", YOU, &format!("{n} {}", "x".repeat(3000)))).collect();
+        let text = before(&long, "a");
+        assert!(text.len() < 9000 && text.contains("39 x") && !text.contains("20 x"));
     }
 
     #[test]
