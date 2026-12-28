@@ -8,6 +8,7 @@ import type { Endpoint, Harness, Preset, Provider } from './data/harnesses'
 import type { Server } from './data/servers'
 import type { Item } from './parts/Menu'
 import { link } from './live/link'
+import type { Update } from './live/update'
 import { SOUNDS, type Sounds } from './data/sounds'
 
 /** `lost` means that its program stopped with an error. */
@@ -78,6 +79,12 @@ export interface State {
   needs: boolean
   /** Where the list of plans is open. */
   planBox: { left: number; top?: number; bottom?: number } | null
+  /** What is known about a newer Harnex. */
+  update: Update | null
+  /** Whether what is new is open, and whether the person opened it. */
+  updateBox: 'itself' | 'asked' | null
+  /** Harnex looks for newer versions by itself. */
+  updates: boolean
   calm: boolean
   /** How large the dots of the canvas are. */
   size: number
@@ -138,6 +145,8 @@ export interface State {
   wheelZoom: boolean
   askRun: boolean
   stopAtLimit: boolean
+  /** What agents change goes into the project without a look at it first. */
+  keepAll: boolean
   /** What new agents run on. Empty when each one has its own. */
   mainApp: string
   /** How many may be at work at once. Zero is as many as there are. */
@@ -149,6 +158,8 @@ export interface State {
   /** Which settings are open, and of which program. */
   part: string
   harnesses: Harness[]
+  /** Programs that are asked for their plan right now. */
+  asking: string[]
   presets: Preset[]
   /** The one provider that everybody shares. */
   provider: Provider | null
@@ -162,13 +173,13 @@ export interface State {
 const wide = typeof innerWidth === 'undefined' || innerWidth > 900
 
 let state: State = {
-  page: 'chat', one: ATLAS.agents[0].id, project: ATLAS.id, listed: 0, changes: ATLAS.changes, files: ATLAS.files ?? [], file: null, place: null, facts: ATLAS.facts ?? [], tabs: [], watched: null, turns: {}, trouble: null, away: false, change: null, find: false, needs: false, planBox: null, calm: false, size: 1, tell: { outside: true, ask: true, done: true, change: true }, discord: { on: false, project: false }, notes: {},
+  page: 'chat', one: ATLAS.agents[0].id, project: ATLAS.id, listed: 0, changes: ATLAS.changes, files: ATLAS.files ?? [], file: null, place: null, facts: ATLAS.facts ?? [], tabs: [], watched: null, turns: {}, trouble: null, away: false, change: null, find: false, needs: false, planBox: null, update: null, updateBox: null, updates: true, calm: false, size: 1, tell: { outside: true, ask: true, done: true, change: true }, discord: { on: false, project: false }, notes: {},
   agents: ATLAS.agents, tasks: ATLAS.tasks, nodes: ATLAS.nodes, wires: ATLAS.wires, logs: ATLAS.logs, talk: ATLAS.talk,
   mood: {},
   says: {},
-  words: {}, plans: ATLAS.plans ?? {}, helpers: [], seen: {}, harnesses: [], presets: [], provider: null, endpoints: [], servers: [], mainApp: '', atOnce: 0, browserWindow: false, folded: [], part: 'programs', program: null,
+  words: {}, plans: ATLAS.plans ?? {}, helpers: [], seen: {}, harnesses: [], asking: [], presets: [], provider: null, endpoints: [], servers: [], mainApp: '', atOnce: 0, browserWindow: false, folded: [], part: 'programs', program: null,
   picked: [], wire: null, pair: null, paused: false, tool: 'pick', terms: [], shells: [], term: '', drawer: false, sizes: {}, panel: wide, side: typeof innerWidth === 'undefined' || innerWidth > 1240, list: wide, menu: null, naming: null, task: null, carry: null, over: null, wheelZoom: false,
-  snap: true, dots: true, map: wide, wireStyle: 'step', sounds: SOUNDS, askRun: true, stopAtLimit: true,
+  snap: true, dots: true, map: wide, wireStyle: 'step', sounds: SOUNDS, askRun: true, stopAtLimit: true, keepAll: false,
 }
 
 const listeners = new Set<() => void>()

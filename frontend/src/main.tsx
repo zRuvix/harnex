@@ -14,6 +14,7 @@ import { connect } from './live/link'
 import { loadHarnesses, watchPlans } from './data/harnesses'
 import { begin } from './live/begin'
 import { leadThere } from './live/alerts'
+import { Tips } from './parts/Tips'
 import { WindowKeys } from './parts/WindowKeys'
 import { get } from './store'
 
@@ -27,7 +28,7 @@ try {
   hideNew()
   leadThere()
   void loadHarnesses().then(watchPlans)
-  root.render(<><App /><WindowKeys /></>)
+  root.render(<><App /><WindowKeys /><Tips /></>)
 } catch (why) {
-  root.render(<><main className="shut" data-tauri-drag-region="deep"><h1>Harnex</h1><p>{why instanceof Error ? why.message : String(why)}</p></main><WindowKeys /></>)
+  root.render(<><main className="shut" data-tauri-drag-region="deep"><h1>Harnex</h1><p>{why instanceof Error ? why.message : String(why)}</p></main><WindowKeys /><Tips /></>)
 }

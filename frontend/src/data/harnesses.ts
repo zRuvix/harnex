@@ -14,7 +14,7 @@ export interface Knob { id: string; name: string; about: string; kind: { as: 'sw
 /** A secret is only known to be there. */
 export interface Variable { name: string; value?: string; hidden?: boolean }
 export interface Setup { program: string; args: string; env: Variable[]; knobs: Record<string, string>; options: Record<string, string>; helpers: boolean; shared: boolean; /** Nothing starts it. */ off?: boolean }
-export interface Seen { state: 'ready' | 'signIn' | 'broken'; why?: string; options: Opt[]; at: number }
+export interface Seen { state: 'ready' | 'signIn' | 'broken'; why?: string; options: Opt[]; /** How hard each model can think, for those that were used. */ efforts?: Record<string, Opt>; at: number }
 /** What the program says of itself. `account` is null when it cannot be asked. */
 export interface Told { version: string; latest: string; account: { signedIn: boolean; who: string; plan: string } | null; at: number }
 /** One of the windows a plan is measured in. `when` is in the words of the program, when it gives no time. */
@@ -81,6 +81,18 @@ const newest = (harness: Harness, asked: number): Harness => timed(asked !== Inf
 
 const put = (all: All, asked = Infinity) => set({ harnesses: all.harnesses.map((each) => newest(each, asked)), presets: all.presets, provider: all.provider, endpoints: all.endpoints ?? [], mainApp: all.mainApp ?? '', atOnce: all.atOnce })
 const swap = (harness: Harness, asked = Infinity) => set(({ harnesses }) => ({ harnesses: harnesses.map((each) => (each.id === harness.id ? newest(harness, asked) : each)) }))
+
+/** Harnex found out more about a program while it ran. */
+export const sawHarness = (app: string, seen: Seen) => { const old = harnessOf(app); if (old) swap({ ...old, seen }) }
+/** Model and effort, set the way a chat has them: its own choice, or that of the program. */
+export function chosenIn(harness: Harness | undefined, options: Record<string, string> = {}): Opt[] {
+  if (!harness?.seen) return []
+  const { seen, setup } = harness
+  const value = (option: Opt) => options[option.id] ?? setup.options[option.id] ?? option.value
+  const model = seen.options.find(({ kind }) => kind === 'model')
+  // Each model has its own efforts.
+  return seen.options.filter(({ kind }) => kind === 'model' || kind === 'effort').map((option) => ({ ...(option.kind === 'effort' && model && seen.efforts?.[value(model)] || option), value: value(option) })).filter(({ choices }) => choices.length > 0)
+}
 
 export async function loadHarnesses() {
   if (link.on) { const asked = performance.now(); try { put(await ask<All>('GET', '/harnesses'), asked) } catch (why) { trouble(why) } return }
@@ -174,14 +186,22 @@ export function resetIn({ resets, when }: Limit) {
 /** Asks all of them how much of their plan is used. Quick, and it costs nothing. What is less than a minute old is good enough, unless the person wants to know. */
 export async function loadLimits(now = true) {
   if (!link.on) return
-  await Promise.all(withPlan().filter(({ plan }) => now || Date.now() - (plan?.at ?? 0) > 60_000).map(({ id }) => askOne(id)))
+  // Somebody who looks again may just have signed in.
+  const all = now ? get().harnesses.filter((each) => canSay(each) && each.told) : withPlan()
+  await Promise.all(all.filter(({ plan }) => now || Date.now() - (plan?.at ?? 0) > 60_000).map(({ id }) => askOne(id)))
 }
 async function askOne(id: string) {
   asked.set(id, Date.now())
-  const { told, of } = harnessOf(id) ?? {}
-  // Antigravity never says who is signed in.
-  if (!told || (!told.account && of !== 'antigravity')) await look(id, true)
-  if (harnessOf(id)?.told?.account?.signedIn !== false) await askLimits(id)
+  set(({ asking }) => ({ asking: [...asking, id] }))
+  try {
+    const { told, of } = harnessOf(id) ?? {}
+    // Antigravity never says who is signed in.
+    if (!told || told.account?.signedIn === false || (!told.account && of !== 'antigravity')) await look(id, true)
+    if (harnessOf(id)?.told?.account?.signedIn !== false) await askLimits(id)
+  } finally {
+    // It may be asked twice at once, and then the other one still goes on.
+    set(({ asking }) => ({ asking: asking.toSpliced(asking.indexOf(id), 1) }))
+  }
 }
 /** Keeps the numbers right while somebody looks: every ten minutes, one after the other. */
 export function watchPlans() {

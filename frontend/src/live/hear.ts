@@ -6,7 +6,7 @@ import { PROJECTS } from '../data/projects'
 import { NO_TABS, agentOf, forget, get, set, together, type Fact, type Helper, type Line, type Mood, type State, type Tab, type Talk, type Todo } from '../store'
 import { sfx } from '../sound'
 import { heardTerms, type Term } from '../terms'
-import { limitsSoon } from '../data/harnesses'
+import { limitsSoon, sawHarness, type Seen } from '../data/harnesses'
 import { callBack, type Alert } from './alerts'
 import { ask, link, socket } from './link'
 import { agentFrom, changeFrom, factFrom, fileFrom, helperFrom, lineFrom, logsFrom, looseNode, nodesFrom, projectFrom, talkFrom, taskFrom, type Overview, type RawAgent, type RawCanvas, type RawChange, type RawFile, type RawProject, type RawTask, type Snapshot } from './shape'
@@ -21,7 +21,7 @@ type News =
   | { type: 'file'; data: RawFile } | { type: 'fileGone'; data: number }
   | { type: 'canvas'; data: RawCanvas } | { type: 'fact'; data: Fact }
   | { type: 'words'; data: { id: Id; text: string; fresh: boolean } } | { type: 'helper'; data: Helper } | { type: 'plan'; data: { id: Id; steps: Todo[] } }
-  | { type: 'changes' } | { type: 'usage'; data: { id: Id } } | { type: 'alert'; data: Alert } | { type: 'tabs'; data: Tab[] } | { type: 'terminals'; data: Term[] } | { type: 'trouble'; data: string }
+  | { type: 'changes' } | { type: 'usage'; data: { id: Id } } | { type: 'alert'; data: Alert } | { type: 'tabs'; data: Tab[] } | { type: 'terminals'; data: Term[] } | { type: 'seen'; data: { app: string; seen: Seen } } | { type: 'trouble'; data: string }
 type Event = News & { seq: number; project: string }
 
 const colorOf = (id: Id) => agentOf(id)?.color ?? '#ffffff'
@@ -106,6 +106,7 @@ function hear(event: Event) {
     return
   }
   if (event.type === 'alert') { callBack(event.project, event.data); return }
+  if (event.type === 'seen') { sawHarness(event.data.app, event.data.seen); return }
   if (event.type === 'terminals') { heardTerms(event.data); return }
   if (event.type === 'projectGone') {
     const place = PROJECTS.findIndex(({ id }) => id === event.data)

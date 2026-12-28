@@ -11,6 +11,8 @@ import { Menu } from './parts/Menu'
 import { NeedsBox, Toast } from './parts/Needs'
 import { PlanBox } from './parts/Plans'
 import { Side } from './parts/Side'
+import { UpdateBox } from './parts/Update'
+import { Loading } from './parts/Loading'
 import { set, useStore, type Page } from './store'
 import { start } from './story'
 
@@ -65,11 +67,12 @@ export default function App() {
         {drawn && <><Canvas /><Rail /><MiniMap /></>}
       </section>
       {page === 'canvas' && panel && <><Panel /><Edge of="chat" at="right" /></>}
-      {Shown && <Safe key={`${page} ${project}`}><Suspense><Shown key={project} /></Suspense></Safe>}
+      {Shown && <Safe key={`${page} ${project}`}><Suspense fallback={<div className="page scroll"><Loading /></div>}><Shown key={project} /></Suspense></Safe>}
       {drawer && <Suspense><Drawer /></Suspense>}
       {carry && <div className="carry" data-over={!!carry.over} style={{ left: carry.x, top: carry.y }}><Icon name="tasks" size={16} />{carry.title}</div>}
       <NeedsBox />
       <PlanBox />
+      <UpdateBox />
       <Toast />
       <Find />
       <Menu />

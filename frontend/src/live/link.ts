@@ -4,7 +4,7 @@ import type { Server } from '../data/servers'
 import type { State } from '../store'
 
 export interface App { id: string; name: string; icon: string; here: boolean; hint: string; draws: boolean; off?: boolean }
-export interface Hello { name: string; version: string; apps: App[]; browser: boolean; projects: unknown[]; stopAtLimit: boolean; mainApp: string | null; atOnce: number; browserWindow: boolean; folded?: string[]; sizes?: Record<string, number>; servers?: Server[]; tell?: { outside: boolean; ask: boolean; done: boolean; change: boolean }; discord?: State['discord']; sounds?: Partial<State['sounds']> | null }
+export interface Hello { name: string; version: string; apps: App[]; browser: boolean; projects: unknown[]; stopAtLimit: boolean; updates?: boolean; keepAll?: boolean; mainApp: string | null; atOnce: number; browserWindow: boolean; folded?: string[]; sizes?: Record<string, number>; servers?: Server[]; tell?: { outside: boolean; ask: boolean; done: boolean; change: boolean }; discord?: State['discord']; sounds?: Partial<State['sounds']> | null }
 
 /** Without `on`, the app plays its sample. Everything that differs between the two asks this. */
 export const link: { on: boolean; hello: Hello | null } = { on: false, hello: null }

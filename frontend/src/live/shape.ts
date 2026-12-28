@@ -27,7 +27,7 @@ export const factFrom = (raw: Fact): Fact => ({ ...raw, at: at(raw.at) })
 
 const ABOUT = { picture: 'picture', video: 'video', sound: 'sound' }
 const aboutFile = (path: string, how: string) => { const kind = seenAs(path); return `A${how === 'new' ? ' new' : how === 'gone' ? ' deleted' : ''} ${kind ? ABOUT[kind] : 'file without lines'}` }
-export const filesFrom = (files: RawChange['files'], chosen?: Map<string, Part['choice']>): Changed[] => files.map(({ path, how, binary, parts }) => ({ path, how, binary, size: Math.max(12, ...parts.map(({ at, lines }) => at + lines.length + 6)), parts: parts.map((part) => ({ ...part, about: binary ? aboutFile(path, how) : part.about || (how === 'new' ? 'A new file' : how === 'gone' ? 'The file goes away' : `From line ${part.at}`), choice: chosen?.get(part.id) })) }))
+export const filesFrom = (files: RawChange['files'], chosen?: Map<string, Part['choice']>): Changed[] => files.map(({ path, how, binary, parts }) => ({ path, how, binary, size: parts.reduce((most, { at, lines }) => Math.max(most, at + lines.length + 6), 12), parts: parts.map((part) => ({ ...part, about: binary ? aboutFile(path, how) : part.about || (how === 'new' ? 'A new file' : how === 'gone' ? 'The file goes away' : `From line ${part.at}`), choice: chosen?.get(part.id) })) }))
 export const changeFrom = (raw: RawChange, old?: Change): Change => {
   // What the person has chosen so far stays, as long as the part is still the same one.
   const chosen = new Map(old?.files.flatMap(({ parts }) => parts).map(({ id, choice }) => [id, choice]))

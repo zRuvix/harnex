@@ -106,7 +106,7 @@ function push() {
   if (paused !== known.paused) { known.paused = paused; send('POST', at('/pause'), { paused }) }
 }
 
-const settingsOf = () => { const { stopAtLimit, mainApp, atOnce, browserWindow, folded, sizes, tell, discord, sounds } = get(); return JSON.stringify({ stopAtLimit, mainApp: mainApp || null, atOnce, browserWindow, folded, sizes, tell, discord, sounds }) }
+const settingsOf = () => { const { stopAtLimit, mainApp, atOnce, browserWindow, folded, sizes, tell, discord, sounds, updates, keepAll } = get(); return JSON.stringify({ stopAtLimit, mainApp: mainApp || null, atOnce, browserWindow, folded, sizes, tell, discord, sounds, updates, keepAll }) }
 
 /** Everything that was changed so far has arrived when this is through. */
 export async function flush() { push(); await line }
@@ -125,7 +125,7 @@ export function startSync() {
     const old = seen
     seen = now
     if (now.paused !== old.paused) { push(); return }
-    if (now.nodes !== old.nodes || now.wires !== old.wires || now.agents !== old.agents || now.tasks !== old.tasks || now.stopAtLimit !== old.stopAtLimit || now.mainApp !== old.mainApp || now.atOnce !== old.atOnce || now.browserWindow !== old.browserWindow || now.folded !== old.folded || now.sizes !== old.sizes || now.tell !== old.tell || now.discord !== old.discord || now.sounds !== old.sounds) timer ||= window.setTimeout(push, 400)
+    if (now.nodes !== old.nodes || now.wires !== old.wires || now.agents !== old.agents || now.tasks !== old.tasks || now.stopAtLimit !== old.stopAtLimit || now.mainApp !== old.mainApp || now.atOnce !== old.atOnce || now.browserWindow !== old.browserWindow || now.folded !== old.folded || now.sizes !== old.sizes || now.tell !== old.tell || now.discord !== old.discord || now.sounds !== old.sounds || now.updates !== old.updates || now.keepAll !== old.keepAll) timer ||= window.setTimeout(push, 400)
   })
   addEventListener('pagehide', push)
 }
