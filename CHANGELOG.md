@@ -1,6 +1,6 @@
 # What is new
 
-## Next
+## 0.2.7
 
 - **Plans of Claude Code:** Harnex now asks Claude Code for its limits as numbers and no longer reads them out of its sentences. It is several times faster, knows when each window starts again to the minute, shows models that Max measures on their own, and says whether it is Max 5x or 20x. When you sign in as somebody else or change your plan, it notices with the next look. One slow program no longer leaves all the others at "Looking…".
 - **While something loads:** the logo draws itself, when Harnex starts, when a page or your files are on their way and when it restarts for an update. The nine dots still mean that an agent is at work.
