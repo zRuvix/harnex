@@ -25,7 +25,7 @@ export const NO_TABS: Tab[] = []
 export interface Wire { id: string; a: Id; b: Id }
 
 export type Talk =
-  | { id: number; at?: number; kind: 'say'; from: Id; to: Id; text: string; typing: boolean }
+  | { id: number; at?: number; kind: 'say'; from: Id; to: Id; text: string; typing: boolean; /** The model that said it, and how hard it thought. */ model?: string }
   | { id: number; at?: number; kind: 'hand'; from: Id; to: Id; task: number; title: string; there: boolean }
   /** `always` says that a yes can count for the next times too. `open` wants words, which come back in `reply`. */
   | { id: number; at?: number; kind: 'ask'; from: Id; to: Id; text: string; answer?: 'yes' | 'no'; always?: boolean; open?: boolean; reply?: string }

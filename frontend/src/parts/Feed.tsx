@@ -97,7 +97,7 @@ const One = memo(function One({ talk, id }: { talk: Talk; id: Id }) {
     </div>
   )
   if (to === YOU && talk.kind === 'say') return (
-    <div className="theirs"><Words text={talk.text} by={from} /><footer><span>{ago(talk.at ?? 0)}</span><Copy text={talk.text} label="Copy" /></footer></div>
+    <div className="theirs"><Words text={talk.text} by={from} /><footer><span>{ago(talk.at ?? 0)}</span>{talk.model && <span className="said-with">{talk.model}</span>}<Copy text={talk.text} label="Copy" /></footer></div>
   )
   // Between two agents: who it is with, and what it was.
   const other = from === id ? to : from

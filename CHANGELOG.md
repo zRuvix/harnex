@@ -1,5 +1,10 @@
 # What is new
 
+## Next
+
+- **Which model it was:** under each answer there is the model that wrote it and how hard it thought. It stays there when you go on with another one.
+- **Said once:** what an agent said on the way no longer stands there twice until it says something else.
+
 ## 0.2.3
 
 - **Your mouse stays yours:** a page that takes the mouse for itself, like most games do, took the real one of your computer when an agent opened it. Now it gets one that only the page believes in.
