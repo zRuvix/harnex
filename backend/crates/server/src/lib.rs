@@ -11,9 +11,11 @@ mod places;
 mod mcp;
 mod show;
 mod site;
+mod update;
 
 use axum::{Router, extract::DefaultBodyLimit, middleware, serve::ListenerExt, routing::{any, get, post}};
 pub use pick::{PICKER, Picker};
+pub use update::{INSTALLER, Installer};
 pub use harnex_agents::small_runtime;
 pub use harnex_engine::own_agent;
 use harnex_engine::{Config, Engine, new_key};
@@ -40,6 +42,7 @@ pub(crate) struct App {
     /// What is on this computer, looked up before the app is there to ask. Only the first answer comes from here, and only
     /// when it is asked for soon: Harnex may wait in the tray for hours before anybody opens it.
     pub found: Early,
+    pub updates: Arc<update::Updates>,
 }
 
 /// Where programs are, and whether there is a browser. What the person set is not in it: that can change at any time.
@@ -119,11 +122,12 @@ pub async fn start(options: Options) -> anyhow::Result<Running> {
         anyhow::bail!("Harnex is running already. Close the other one first, or start this one with another --data folder.");
     }
     let (listener, port) = listen(&options).await?;
+    let updates = update::Updates::new(&options.data);
     let engine = Engine::new(Config { data: options.data, port, program: options.program, browser_window: options.browser_window, ssh: options.ssh })?;
     engine.watch_for_alerts();
     engine.tell_discord();
     let key = new_key(24);
-    let app = App { engine: engine.clone(), key: key.as_str().into(), port, found: Arc::new(std::sync::Mutex::new(Some((std::time::Instant::now(), look())))) };
+    let app = App { engine: engine.clone(), key: key.as_str().into(), port, found: Arc::new(std::sync::Mutex::new(Some((std::time::Instant::now(), look())))), updates };
     let inside = Router::new()
         .nest("/api", api::routes())
         .route("/api/events", any(live::events))

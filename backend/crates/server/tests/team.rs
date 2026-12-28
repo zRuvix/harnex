@@ -176,6 +176,41 @@ async fn the_person_decides_and_reviews() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn everything_can_be_kept_by_itself() {
+    let desk = Desk::open().await;
+    let real = desk.folder.path().join("shop/a.txt");
+    let read = || std::fs::read_to_string(&real).unwrap();
+    assert_eq!(desk.call("GET", "/api/hello", json!({})).await["keepAll"], false, "only when the person wants it");
+    desk.call("PUT", "/api/settings", json!({ "keepAll": true })).await;
+    desk.here("POST", "/tasks", json!({ "title": "write a.txt: 1", "owner": "ann" })).await;
+    desk.until("written", |all| task(all, "write a.txt: 1")["done"] == 1.0).await;
+    assert_eq!(read(), "1\n");
+    let changes = desk.here("GET", "/changes", json!({})).await;
+    assert_eq!((changes.as_array().unwrap().len(), changes[0]["state"].as_str()), (1, Some("kept")));
+    // It can be undone like any other.
+    desk.here("POST", &format!("/changes/{}", changes[0]["id"]), json!({ "do": "undo" })).await;
+    assert_eq!(read(), "one\ntwo\nthree\n");
+
+    // The person writes to the same lines while Bo is at it. Theirs stay, and the change waits.
+    desk.here("POST", "/tell", json!({ "to": "bo", "text": "run a check\nwrite a.txt: 2" })).await;
+    let (ask, _) = desk.question().await;
+    std::fs::write(&real, "mine\n").unwrap();
+    desk.here("POST", &format!("/asks/{ask}"), json!("yes")).await;
+    let mut waits = Value::Null;
+    for _ in 0..600 {
+        let changes = desk.here("GET", "/changes", json!({})).await;
+        if let Some(change) = changes.as_array().unwrap().iter().find(|change| change["by"] == "bo") {
+            waits = change["state"].clone();
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!((waits.as_str(), read().as_str()), (Some("open"), "mine\n"));
+    desk.running.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn nobody_talks_without_a_wire() {
     let desk = Desk::open().await;
     desk.here("POST", "/tasks", json!({ "title": "Give it to Cy", "owner": "ann" })).await;
@@ -624,6 +659,91 @@ async fn harnex_has_an_agent_of_its_own() {
     whole["url"] = "https://example.com/v1".into();
     assert_eq!(desk.call("PUT", "/api/endpoints/my-box", whole).await[0]["hasKey"], false);
     assert_eq!(desk.call("DELETE", "/api/endpoints/my-box", json!({})).await, json!([]));
+    desk.running.end().await;
+}
+
+impl Desk {
+    /// Says something and waits for the answer. Gives back what it said, and the model that stands under it.
+    async fn hears(&self, agent: &str, text: &str) -> (String, String) {
+        let of = |all: &Value| all["talk"].as_array().unwrap().iter().filter(|talk| talk["from"] == agent && talk["kind"] == "say").cloned().collect::<Vec<_>>();
+        let before = of(&self.here("GET", "", json!({})).await).len();
+        self.here("POST", "/tell", json!({ "to": agent, "text": text })).await;
+        let all = self.until("an answer", |all| of(all).len() > before && all["moods"][agent] == "idle").await;
+        let last = of(&all).pop().unwrap();
+        (last["text"].as_str().unwrap().into(), last["model"].as_str().unwrap_or_default().into())
+    }
+    async fn options(&self, agent: &str) -> Value {
+        self.here("GET", "", json!({})).await["agents"].as_array().unwrap().iter().find(|each| each["id"] == agent).unwrap()["options"].clone()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_keeps_its_model() {
+    let desk = Desk::open().await;
+    // Nobody chose anything. What it begins with is its own from then on.
+    assert_eq!(desk.hears("ann", "Which model?").await, ("I am small and think medium.".into(), "Small · medium".into()));
+    assert_eq!(desk.options("ann").await, json!({ "model": "small", "effort": "medium" }));
+    // It starts again, and its program comes back with something else.
+    desk.here("PATCH", "/agents/ann", json!({ "rules": "Be short." })).await;
+    assert_eq!(desk.hears("ann", "Which model?").await.0, "I am small and think medium.");
+
+    // It goes to another one by itself. That shows, and is over with the next turn.
+    assert_eq!(desk.hears("ann", "Which model? There are too many people.").await, ("I am large and think high.".into(), "Large · high".into()));
+    assert_eq!(desk.options("ann").await, json!({ "model": "small", "effort": "medium" }));
+    assert_eq!(desk.hears("ann", "Which model?").await, ("I am small and think medium.".into(), "Small · medium".into()));
+    // By a command of the person it stays.
+    assert_eq!(desk.hears("ann", "/model large").await.0, "I am large and think high.");
+    assert_eq!(desk.options("ann").await, json!({ "model": "large", "effort": "high" }));
+    assert_eq!(desk.hears("ann", "Which model?").await.0, "I am large and think high.");
+
+    // One choice leaves the other alone. An effort the model does not know becomes the one it takes.
+    desk.here("PATCH", "/agents/ann", json!({ "options": { "effort": "xhigh" } })).await;
+    assert_eq!(desk.options("ann").await, json!({ "model": "large", "effort": "xhigh" }));
+    assert_eq!(desk.hears("ann", "Which model?").await.0, "I am large and think xhigh.");
+    desk.here("PATCH", "/agents/ann", json!({ "options": { "effort": "low" } })).await;
+    desk.hears("ann", "Which model?").await;
+    assert_eq!(desk.options("ann").await["model"], "large");
+    assert_ne!(desk.options("ann").await["effort"], "low", "what is shown is what it is");
+
+    // A new chat starts with what is usual, and not with what another chat chose.
+    assert_eq!(desk.hears("bo", "Which model?").await.0, "I am small and think medium.");
+    desk.running.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_first_model_changes_no_chat() {
+    let desk = Desk::open().await;
+    let (url, heard) = endpoint(vec![]).await;
+    let mut whole = json!({ "name": "My Box", "format": "chat", "url": url, "key": "the-key", "models": [{ "id": "small" }, { "id": "large" }] });
+    desk.call("POST", "/api/endpoints", whole.clone()).await;
+    let agent = |id: &str| json!({ "id": id, "name": id, "app": "hx", "may": { "read": true, "write": true, "run": false, "web": false, "give": false } });
+    desk.here("POST", "/agents", agent("hex")).await;
+    desk.hears("hex", "Hello").await;
+    whole["models"] = json!([{ "id": "large" }, { "id": "small" }]);
+    desk.call("PUT", "/api/endpoints/my-box", whole.clone()).await;
+    desk.hears("hex", "Hello again").await;
+    // Neither does it change what new chats start with. Only the person does.
+    desk.here("POST", "/agents", agent("new")).await;
+    assert_eq!(desk.options("new").await["model"], "my-box/small");
+    desk.hears("new", "Hello").await;
+    desk.call("PUT", "/api/harnesses/hx", json!({ "options": { "model": "my-box/large" } })).await;
+    desk.here("POST", "/agents", agent("newer")).await;
+    desk.hears("newer", "Hello").await;
+    desk.hears("hex", "Still there?").await;
+    let models: Vec<String> = heard.lock().unwrap().iter().map(|body| body["model"].as_str().unwrap().into()).collect();
+    assert_eq!(models, ["small", "small", "small", "large", "small"]);
+
+    // One that is gone is not replaced in silence, and comes back when it is there again.
+    whole["models"] = json!([{ "id": "large" }]);
+    desk.call("PUT", "/api/endpoints/my-box", whole.clone()).await;
+    desk.hears("hex", "And now?").await;
+    assert_eq!(desk.options("hex").await["model"], "my-box/small");
+    let all = desk.here("GET", "", json!({})).await;
+    assert!(all["talk"].as_array().unwrap().iter().any(|talk| talk["kind"] == "note" && talk["from"] == "hex" && talk["text"].as_str().unwrap().contains("small")), "{:#}", all["talk"]);
+    whole["models"] = json!([{ "id": "large" }, { "id": "small" }]);
+    desk.call("PUT", "/api/endpoints/my-box", whole).await;
+    desk.hears("hex", "And now?").await;
+    assert_eq!(heard.lock().unwrap().last().unwrap()["model"], "small");
     desk.running.end().await;
 }
 

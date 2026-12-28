@@ -12,7 +12,7 @@ mod tray;
 
 use harnex_core::{Change, Said};
 use harnex_server::{Options, Running, data_folder, start};
-use std::sync::Mutex;
+use std::{path::PathBuf, sync::Mutex};
 use tauri::webview::NewWindowResponse;
 use tauri_plugin_dialog::DialogExt;
 use tauri::{AppHandle, Manager, RunEvent, Theme, UserAttentionType, WebviewUrl, WebviewWindowBuilder, ipc::CapabilityBuilder, window::Color};
@@ -28,6 +28,9 @@ static NEXT: Mutex<Option<String>> = Mutex::new(None);
 
 /// Filled while Harnex runs, and taken when it ends.
 struct Harnex(Mutex<Option<Running>>);
+
+/// The installer that is started once everything here has ended.
+static UPDATE: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 fn main() -> anyhow::Result<()> {
     // Harnex starts this program again for its own agents and for agents that need a bridge.
@@ -66,6 +69,7 @@ fn main() -> anyhow::Result<()> {
             }
             call_when_asked(app.handle().clone(), &running);
             choose_folders(app.handle().clone());
+            replace_itself(app.handle().clone());
             app.manage(Harnex(Mutex::new(Some(running))));
             // It was started with the computer: it waits in the tray until somebody wants it.
             if !std::env::args().any(|word| word == HIDDEN) {
@@ -90,6 +94,12 @@ fn main() -> anyhow::Result<()> {
             if let Some(running) = running {
                 tauri::async_runtime::block_on(running.end());
             }
+            // Nothing of the old one runs any more, so its files can be replaced. The installer opens the new one.
+            let update = UPDATE.lock().ok().and_then(|mut update| update.take());
+            if let Some(setup) = update && let Err(why) = std::process::Command::new(setup).args(["/P", "/UPDATE", "/R"]).spawn() {
+                tracing::error!("The update did not start: {why}");
+                alerts::note("The update did not start", "Harnex is as it was. Open it again, or get the new one from its page.");
+            }
         }
         _ => {}
     });
@@ -105,6 +115,24 @@ fn choose_folders(app: AppHandle) {
         }
         dialog.pick_folder(move |folder| {
             let _ = say.send(folder.and_then(|folder| folder.into_path().ok()));
+        });
+    }));
+}
+
+/// A Harnex that was installed can be replaced by a newer one. One that was only built has no uninstaller beside it.
+/// Only Windows has an installer that does it without asking anything.
+fn replace_itself(app: AppHandle) {
+    let installed = std::env::current_exe().is_ok_and(|program| program.with_file_name("uninstall.exe").is_file());
+    if !cfg!(windows) || !installed {
+        return;
+    }
+    let _ = harnex_server::INSTALLER.set(Box::new(move |setup| {
+        *UPDATE.lock().unwrap() = Some(setup);
+        let app = app.clone();
+        // The page still hears that it begins.
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            app.exit(0);
         });
     }));
 }

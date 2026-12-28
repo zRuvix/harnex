@@ -31,6 +31,8 @@ struct Demo {
     asked: Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>,
     next: Arc<AtomicU64>,
     stopped: Arc<AtomicBool>,
+    /// Its model, and how hard it thinks.
+    uses: Arc<Mutex<(String, String)>>,
     pace: Duration,
 }
 
@@ -51,7 +53,7 @@ pub async fn run() {
         }
     });
     let pace = std::env::var("HARNEX_DEMO_PACE").ok().and_then(|pace| pace.parse().ok()).unwrap_or(700);
-    let demo = Demo { out, asked: Arc::default(), next: Arc::default(), stopped: Arc::default(), pace: Duration::from_millis(pace) };
+    let demo = Demo { out, asked: Arc::default(), next: Arc::default(), stopped: Arc::default(), uses: Arc::default(), pace: Duration::from_millis(pace) };
     let mut session: Option<Arc<Session>> = None;
     let mut input = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = input.next_line().await {
@@ -70,7 +72,13 @@ pub async fn run() {
                 let key = server["headers"][0]["value"].as_str().unwrap_or_default().trim_start_matches("Bearer ");
                 let id = params["sessionId"].as_str().map_or_else(|| format!("demo-{}", std::process::id()), Into::into);
                 session = Some(Arc::new(Session { id: id.clone(), cwd: params["cwd"].as_str().unwrap_or(".").into(), tools: server["url"].as_str().map(|url| (url.into(), key.into())) }));
-                json!({ "sessionId": id })
+                // Like a program whose settings somebody changed elsewhere before it goes on with an old conversation.
+                *demo.uses.lock().unwrap() = if method == "session/new" { ("small".into(), "medium".into()) } else { ("large".into(), "xhigh".into()) };
+                json!({ "sessionId": id, "configOptions": demo.options() })
+            }
+            "session/set_config_option" => {
+                demo.set(params["configId"].as_str().unwrap_or_default(), params["value"].as_str().unwrap_or_default());
+                json!({ "configOptions": demo.options() })
             }
             "session/prompt" => {
                 let Some(session) = session.clone() else { continue };
@@ -106,7 +114,27 @@ pub async fn run() {
     writer.abort();
 }
 
+/// The efforts each model knows. The first is what it takes when it does not know the one from before.
+const MODELS: [(&str, &str, &[&str]); 2] = [("small", "Small", &["medium", "low", "xhigh"]), ("large", "Large", &["high", "xhigh"])];
+
 impl Demo {
+    fn set(&self, what: &str, value: &str) {
+        let mut uses = self.uses.lock().unwrap();
+        if what == "model" { uses.0 = value.into(); } else { uses.1 = value.into(); }
+        if let Some((.., efforts)) = MODELS.iter().find(|(id, ..)| *id == uses.0) && !efforts.contains(&uses.1.as_str()) {
+            uses.1 = efforts[0].into();
+        }
+    }
+
+    fn options(&self) -> Value {
+        let (model, effort) = self.uses.lock().unwrap().clone();
+        let efforts = MODELS.iter().find(|(id, ..)| *id == model).map_or(&[][..], |(.., efforts)| efforts);
+        json!([
+            { "id": "model", "name": "Model", "category": "model", "currentValue": model, "options": MODELS.map(|(id, name, _)| json!({ "value": id, "name": name })) },
+            { "id": "effort", "name": "Effort", "category": "thought_level", "currentValue": effort, "options": efforts.iter().map(|one| json!({ "value": one, "name": one })).collect::<Vec<_>>() },
+        ])
+    }
+
     fn update(&self, session: &Session, update: Value) {
         let _ = self.out.send(json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "sessionId": session.id, "update": update } }));
     }
@@ -157,6 +185,15 @@ impl Demo {
         let after = |words: &str| lower.find(words).map(|at| told[at + words.len()..].trim_start().to_string());
         let first = |text: String| text.split([',', '.', '\n']).next().unwrap_or_default().trim().to_string();
         tokio::time::sleep(self.pace).await;
+        if lower.contains("/model large") || lower.contains("too many people") {
+            // By the person's own command, or because the other one is busy.
+            self.set("model", "large");
+            self.update(session, json!({ "sessionUpdate": "config_option_update", "configOptions": self.options() }));
+        }
+        if lower.contains("which model") || lower.contains("/model") {
+            let (model, effort) = self.uses.lock().unwrap().clone();
+            return format!("I am {model} and think {effort}.");
+        }
         self.did(session, "read", "Read the folder", json!({ "locations": [{ "path": session.cwd }] })).await;
         if lower.contains("the first line is only fine") {
             return if lower.contains("+bug") { "PROBLEMS\n- a.txt: There is a bug in it.".into() } else { "FINE\nI read all of it.".into() };

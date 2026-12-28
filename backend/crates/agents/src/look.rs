@@ -82,14 +82,11 @@ pub async fn limits(known: &Harness, program: &Path, env: &Env) -> Option<Vec<Li
     match known.asks {
         Asks::Nothing => None,
         Asks::Claude => {
-            // It answers this itself. One that does not know the word would take it for a question
-            // and start to work, so it gets a model that does not exist and can only fail.
-            let words = ["-p", "/usage", "--model", "harnex-none", "--output-format", "json", "--no-session-persistence"];
-            let mut command = command(program, env);
-            command.args(words).current_dir(std::env::temp_dir()).kill_on_drop(true);
-            let out = tokio::time::timeout(Duration::from_secs(40), command.output()).await.ok()?.ok()?;
-            let said: Value = serde_json::from_slice(&out.stdout).ok()?;
-            (said["is_error"] == false).then(|| claude_limits(said["result"].as_str().unwrap_or_default()))
+            match tokio::time::timeout(Duration::from_secs(20), claude_usage(program, env)).await.ok()?? {
+                Ok(said) => claude_limits(&said),
+                // One from before it could be asked like that. It has the same in sentences.
+                Err(Unknown) => claude_words(program, env).await,
+            }
         }
         Asks::Codex => tokio::time::timeout(Duration::from_secs(25), codex(program, env, "account/rateLimits/read", Value::Null)).await.ok()?.as_ref().map(codex_limits),
         Asks::Grok => tokio::time::timeout(Duration::from_secs(25), grok(program, env, "_x.ai/billing", json!({}))).await.ok()?.and_then(|(_, said)| grok_limits(&said)),
@@ -108,8 +105,69 @@ pub async fn limits(known: &Harness, program: &Path, env: &Env) -> Option<Vec<Li
     }
 }
 
+/// The program is too old for what it was asked.
+struct Unknown;
+
+/// Asks Claude Code in the language it speaks with every app. No conversation begins and no model is asked.
+async fn claude_usage(program: &Path, env: &Env) -> Option<std::result::Result<Value, Unknown>> {
+    let words = ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--strict-mcp-config"];
+    let mut child = command(program, env).args(words).current_dir(std::env::temp_dir()).stdin(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().ok()?;
+    let mut to = child.stdin.take()?;
+    let mut lines = BufReader::new(child.stdout.take()?).lines();
+    let asks = json!({ "type": "control_request", "request_id": "harnex", "request": { "subtype": "get_usage", "skip_behaviors": true } });
+    // An old one ends at once when it does not know these words.
+    if to.write_all(format!("{asks}\n").as_bytes()).await.is_err() {
+        return Some(Err(Unknown));
+    }
+    while let Some(line) = lines.next_line().await.ok()? {
+        let Ok(mut said) = serde_json::from_str::<Value>(&line) else { continue };
+        let answer = &mut said["response"];
+        if answer["request_id"] == "harnex" {
+            let _ = child.kill().await;
+            return Some(if answer["subtype"] == "success" { Ok(answer["response"].take()) } else { Err(Unknown) });
+        }
+    }
+    Some(Err(Unknown))
+}
+
+/// `{"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":27,"resets_at":"…"},"seven_day":{…},"model_scoped":[…]}}`
+fn claude_limits(said: &Value) -> Option<Vec<Limit>> {
+    if said["rate_limits_available"] == false {
+        return Some(vec![]);
+    }
+    // There is a plan, but its numbers did not come.
+    let all = said["rate_limits"].as_object()?;
+    let limit = |name: String, window: &Value| {
+        let used = window["utilization_precise"].as_f64().or_else(|| window["utilization"].as_f64())?;
+        // Just under the end it can still be shut, and only the round number says so.
+        let used = if window["utilization"].as_f64().is_some_and(|round| round >= 100.0) { 100.0 } else { used };
+        Some(Limit { name, used: used.clamp(0.0, 100.0), resets: window["resets_at"].as_str().and_then(moment), when: String::new() })
+    };
+    let mut limits: Vec<Limit> = [("five_hour", "5 hours"), ("seven_day", "Week"), ("seven_day_opus", "Week, Opus"), ("seven_day_sonnet", "Week, Sonnet")].into_iter().filter_map(|(key, name)| limit(name.into(), all.get(key)?)).collect();
+    // Larger plans measure some models on their own, and which ones changes.
+    for model in all.get("model_scoped").and_then(Value::as_array).into_iter().flatten() {
+        let Some(name) = model["display_name"].as_str().map(|name| format!("Week, {name}")) else { continue };
+        if !limits.iter().any(|one| one.name == name) {
+            limits.extend(limit(name, model));
+        }
+    }
+    Some(limits)
+}
+
+/// The same from an older one, which only has it for people to read.
+async fn claude_words(program: &Path, env: &Env) -> Option<Vec<Limit>> {
+    // One that does not know the word either would take it for a question and start to work, so it gets
+    // a model that does not exist and can only fail.
+    let words = ["-p", "/usage", "--model", "harnex-none", "--output-format", "json", "--no-session-persistence"];
+    let mut command = command(program, env);
+    command.args(words).current_dir(std::env::temp_dir()).kill_on_drop(true);
+    let out = tokio::time::timeout(Duration::from_secs(40), command.output()).await.ok()?.ok()?;
+    let said: Value = serde_json::from_slice(&out.stdout).ok()?;
+    (said["is_error"] == false).then(|| claude_lines(said["result"].as_str().unwrap_or_default()))
+}
+
 /// `Current week (all models): 16% used · day 4 of 7 · resets Dec 29, 4:30pm (Asia/Kolkata)`
-fn claude_limits(said: &str) -> Vec<Limit> {
+fn claude_lines(said: &str) -> Vec<Limit> {
     said.lines().filter_map(|line| {
         let (name, rest) = line.trim().strip_prefix("Current ")?.split_once(": ")?;
         let used = rest.split_once("% used")?.0.trim().parse().ok()?;
@@ -244,7 +302,11 @@ fn claude(said: &Value) -> Option<Account> {
     let plan = match text("subscriptionType") {
         "" if text("authMethod").contains("api") => "API key".into(),
         "" => String::new(),
-        plan => format!("Claude {}", title(plan)),
+        plan => {
+            // Max comes in two sizes: `max_5x`, or `default_claude_max_20x`.
+            let size = ["20x", "5x"].into_iter().find(|size| text("planTier").ends_with(size));
+            format!("Claude {}{}", title(plan), size.map_or(String::new(), |size| format!(" {size}")))
+        }
     };
     Some(Account { signed_in: said["loggedIn"].as_bool()?, who: text("email").into(), plan })
 }
@@ -342,9 +404,22 @@ mod tests {
 
     #[test]
     fn limits_are_read() {
-        let all = claude_limits("You are using your subscription\n\nCurrent session: 6% used · 36m of 5h · resets Dec 26, 7:20pm (Asia/Kolkata)\nCurrent week (all models): 16% used · day 4 of 7 · resets Dec 29, 4:30pm (Asia/Kolkata)\nCurrent week (Opus): 2.5% used\n\n  74%  Start fresh");
+        let all = claude_lines("You are using your subscription\n\nCurrent session: 6% used · 36m of 5h · resets Dec 26, 7:20pm (Asia/Kolkata)\nCurrent week (all models): 16% used · day 4 of 7 · resets Dec 29, 4:30pm (Asia/Kolkata)\nCurrent week (Opus): 2.5% used\n\n  74%  Start fresh");
         assert_eq!(all.iter().map(|one| (one.name.as_str(), one.used, one.when.as_str())).collect::<Vec<_>>(), [("5 hours", 6.0, "Dec 26, 7:20pm"), ("Week", 16.0, "Dec 29, 4:30pm"), ("Week, Opus", 2.5, "")]);
-        assert!(claude_limits("You are using an API key").is_empty());
+        assert!(claude_lines("You are using an API key").is_empty());
+
+        // What 2.1.358 really said, and what a larger plan has besides.
+        let window = |used: f64, precise: Value| json!({ "utilization": used, "utilization_precise": precise, "resets_at": "2026-12-30T09:30:51.756+00:00" });
+        let mut said = json!({ "subscription_type": "pro", "rate_limits_available": true, "rate_limits": { "five_hour": window(27.0, json!(26.8)), "seven_day": window(47.0, Value::Null), "seven_day_opus": null, "extra_usage": { "is_enabled": false } } });
+        let read = |said: &Value| claude_limits(said).map(|all| all.into_iter().map(|one| (one.name, one.used, one.resets)).collect::<Vec<_>>());
+        let at = Some(1_798_623_051_756);
+        assert_eq!(read(&said), Some(vec![("5 hours".into(), 26.8, at), ("Week".into(), 47.0, at)]));
+        said["rate_limits"]["seven_day_opus"] = window(100.0, json!(99.9));
+        said["rate_limits"]["model_scoped"] = json!([{ "display_name": "Opus", "utilization": 1 }, { "display_name": "Fable", "utilization": 0, "resets_at": null }, { "display_name": "Nobody knows", "utilization": null }]);
+        assert_eq!(read(&said).unwrap()[2..], [("Week, Opus".into(), 100.0, at), ("Week, Fable".into(), 0.0, None)]);
+        // No plan is something else than no answer.
+        assert_eq!(read(&json!({ "rate_limits_available": false, "rate_limits": null })), Some(vec![]));
+        assert_eq!(read(&json!({ "rate_limits_available": true, "rate_limits": null })), None);
         let main = json!({ "limitId": "codex", "primary": { "usedPercent": 4, "windowDurationMins": 300, "resetsAt": 1798288341 }, "secondary": { "usedPercent": 1, "windowDurationMins": 10080, "resetsAt": null } });
         let all = codex_limits(&json!({ "rateLimits": main, "rateLimitsByLimitId": { "codex": main, "fast": { "limitId": "fast", "limitName": "Fast", "primary": { "usedPercent": 90, "windowDurationMins": 1440 }, "secondary": null } } }));
         assert_eq!(all.iter().map(|one| (one.name.as_str(), one.used, one.resets)).collect::<Vec<_>>(), [("5 hours", 4.0, Some(1_798_288_341_000)), ("Week", 1.0, None), ("Day, Fast", 90.0, None)]);
@@ -384,6 +459,9 @@ mod tests {
     #[test]
     fn accounts_are_told_apart() {
         assert_eq!(claude(&json!({ "loggedIn": true, "email": "a@b.c", "subscriptionType": "pro" })), Some(Account { signed_in: true, who: "a@b.c".into(), plan: "Claude Pro".into() }));
+        for (tier, plan) in [("max_5x", "Claude Max 5x"), ("default_claude_max_20x", "Claude Max 20x"), ("max", "Claude Max")] {
+            assert_eq!(claude(&json!({ "loggedIn": true, "subscriptionType": "max", "planTier": tier })).unwrap().plan, plan);
+        }
         assert!(!claude(&json!({ "loggedIn": false, "authMethod": "none" })).unwrap().signed_in);
         assert_eq!(claude(&json!({})), None);
         let codex = codex_account(&json!({ "account": { "type": "chatgpt", "email": "a@b.c", "planType": "team", "workspaceName": "Tea" }, "requiresOpenaiAuth": true }));

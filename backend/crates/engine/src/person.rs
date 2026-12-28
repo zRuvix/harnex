@@ -47,7 +47,8 @@ impl NewAgent {
         // It becomes the name of a folder and of a branch.
         let id: String = self.id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(60).collect();
         let id = id.trim_start_matches('-');
-        Agent { id: if id.is_empty() || id == YOU { format!("a{}", crate::new_key(5)) } else { id.into() }, runs_on: engine.name_of(&self.app), name: self.name, title: None, icon: if self.icon.is_empty() { harnex_agents::harness(&self.app).map_or("cpu", |app| app.icon).into() } else { self.icon }, app: self.app, color: self.color, may: self.may, held: false, rules: self.rules, most: self.most, options: self.options, server: self.server.filter(|id| engine.server(id).is_ok()), race: self.race.filter(|race| race.len() <= 60), session: None }
+        let options = engine.settled(&self.app, &self.options);
+        Agent { id: if id.is_empty() || id == YOU { format!("a{}", crate::new_key(5)) } else { id.into() }, runs_on: engine.name_of(&self.app), name: self.name, title: None, icon: if self.icon.is_empty() { harnex_agents::harness(&self.app).map_or("cpu", |app| app.icon).into() } else { self.icon }, app: self.app, color: self.color, may: self.may, held: false, rules: self.rules, most: self.most, options, server: self.server.filter(|id| engine.server(id).is_ok()), race: self.race.filter(|race| race.len() <= 60), session: None }
     }
 }
 
@@ -148,7 +149,7 @@ impl Room {
     pub fn edit_agent(&self, id: &str, edit: &serde_json::Value) -> Result<Agent> {
         let before = self.agent(id)?;
         let mut whole = serde_json::to_value(&before).map_err(harnex_store::Error::from)?;
-        for key in ["name", "title", "color", "icon", "may", "rules", "most", "held", "options", "server", "race", "app"] {
+        for key in ["name", "title", "color", "icon", "may", "rules", "most", "held", "server", "race", "app"] {
             if let Some(value) = edit.get(key) {
                 whole[key] = value.clone();
             }
@@ -162,10 +163,18 @@ impl Room {
             // The other program knows nothing of what was said, and calls its models something else.
             whole["runsOn"] = self.engine.name_of(app).into();
             whole["icon"] = harnex_agents::harness(app).map_or("cpu", |app| app.icon).into();
-            whole["options"] = edit.get("options").cloned().unwrap_or_else(|| serde_json::json!({}));
+            whole["options"] = serde_json::json!({});
             self.engine.prepare(app);
         }
-        let new: Agent = serde_json::from_value(whole).map_err(|why| Error::No(format!("That does not fit: {why}")))?;
+        // One choice leaves the others alone. With `null` it is what is usual again.
+        for (option, value) in edit.get("options").and_then(|all| all.as_object()).into_iter().flatten() {
+            match value {
+                serde_json::Value::Null => drop(whole["options"].as_object_mut().map(|all| all.remove(option))),
+                value => whole["options"][option] = value.clone(),
+            }
+        }
+        let mut new: Agent = serde_json::from_value(whole).map_err(|why| Error::No(format!("That does not fit: {why}")))?;
+        new.options = self.engine.settled(&new.app, &new.options);
         if new.server != before.server && let Some(server) = &new.server {
             self.engine.server(server)?;
         }
@@ -495,6 +504,11 @@ impl Engine {
     /// How far the person's clock is from Greenwich, in milliseconds.
     pub(crate) fn zone(&self) -> i64 {
         self.store.setting::<i64>("zone").ok().flatten().unwrap_or(0) * 60_000
+    }
+
+    /// Whether what agents change goes into the folder without the person looking first.
+    pub fn keeps_all(&self) -> bool {
+        self.store.setting::<bool>("keepAll").ok().flatten().unwrap_or(false)
     }
 
     pub(crate) fn stop_at_limit(&self) -> bool {

@@ -11,7 +11,11 @@ All of it is under `/api`, on this computer only. The app sends a cookie that it
 | `GET /folders/near` | projects it finds on this computer, the last used first |
 | `POST /folders/choose` | `from`. Opens the system's own window to choose a folder, and answers with `path` when it is closed. `null` when nothing was chosen |
 | `POST /folders/show` | `path`. Shows the folder in Explorer, Finder or what the system has |
-| `PUT /settings` | `zone` in minutes from Greenwich, `stopAtLimit`, `mainApp`, `atOnce`, `browserWindow`, `folded` (projects whose chats are put away in the list), `sizes` (how wide the side panels are and how high the terminals, by name), `tell` with `outside`, `ask`, `done`, `change`, `discord` with `on` and `project` (whether Discord shows its name), `sounds` with `on`, `volume`, `style`, `away`, `each` |
+| `PUT /settings` | `zone` in minutes from Greenwich, `stopAtLimit`, `updates`, `keepAll` (what agents change is kept without asking), `mainApp`, `atOnce`, `browserWindow`, `folded` (projects whose chats are put away in the list), `sizes` (how wide the side panels are and how high the terminals, by name), `tell` with `outside`, `ask`, `done`, `change`, `discord` with `on` and `project` (whether Discord shows its name), `sounds` with `on`, `volume`, `style`, `away`, `each` |
+| `GET /update` | whether there is a newer Harnex: `latest`, `notes`, `page`, `can` (whether it can replace itself), `step` (`rest`, `loading`, `ready`, `starting`) and `part`. Asks GitHub at most every six hours, and not at all without the setting `updates` |
+| `POST /update/look` | asks GitHub now |
+| `POST /update/load` | gets the installer and checks it |
+| `POST /update/start` | ends Harnex, installs it and opens Harnex again |
 | `PUT /here` | `doing`, `project`, `agent`: where the person is in the app. Only used for Discord |
 | `GET /harnesses` | the programs with their settings, the providers it knows, the shared one, and `endpoints`. Keys are never in it |
 | `PUT /harnesses/{app}` | any of `program`, `args`, `env`, `knobs`, `options`, `helpers`, `shared`, `off`. While it is `off` nothing starts it, and its agents keep what they have to do |
@@ -49,7 +53,7 @@ All of it is under `/api`, on this computer only. The app sends a cookie that it
 | `POST /pause` | `paused` |
 | `PUT /canvas` | `nodes`, `wires` |
 | `POST /agents` | `id`, `name`, `app`, and optionally `title`, `rules`, `may`, `options`, `most`, `icon`, `color`, `server` (its id), `race` (the same word for all that try the same) |
-| `PATCH /agents/{id}`, `DELETE /agents/{id}` | any of these, and `held` to pause it |
+| `PATCH /agents/{id}`, `DELETE /agents/{id}` | any of these, and `held` to pause it. Of `options` only those that are given change, and `null` makes one what is usual again |
 | `POST /agents/{id}/stop` | ends what it is doing |
 | `POST /agents/{id}/fresh` | ends what it is doing and begins a new conversation in the same chat. What it changed stays, and it is told what was said last |
 | `POST /agents/{id}/warm` | starts its program now, because the person is about to write to it |
@@ -83,7 +87,7 @@ All of it is under `/api`, on this computer only. The app sends a cookie that it
 
 ## Live
 
-`/events` is a WebSocket. Each message is a list of what happened within 16 milliseconds. Each entry is `{"seq", "project", "type", "data"}` with one of these types: `project`, `projectGone`, `agent`, `agentGone`, `mood`, `turn`, `log`, `words`, `plan`, `helper`, `task`, `taskGone`, `talk`, `file`, `fileGone`, `canvas`, `fact`, `changes`, `usage`, `tabs`, `terminals`, `alert`, `trouble`. `{"type":"again"}` means that some were missed: ask for the project once more.
+`/events` is a WebSocket. Each message is a list of what happened within 16 milliseconds. Each entry is `{"seq", "project", "type", "data"}` with one of these types: `project`, `projectGone`, `agent`, `agentGone`, `mood`, `turn`, `log`, `words`, `plan`, `helper`, `task`, `taskGone`, `talk`, `file`, `fileGone`, `canvas`, `fact`, `changes`, `usage`, `seen`, `tabs`, `terminals`, `alert`, `trouble`. `{"type":"again"}` means that some were missed: ask for the project once more.
 
 `/terminals/{id}/live` is a WebSocket with what a terminal says, as bytes. First comes a text, `first` or `again`, and then what was said before. After `again` nothing may answer to those bytes: the programs in it have their answers already. `over` is the end. What is typed goes back as bytes, and `{"cols", "rows"}` as a text.
 

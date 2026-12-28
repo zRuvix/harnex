@@ -1,13 +1,14 @@
 //! One agent at work: it takes one thing after the other from its queue, and passes on what came of it.
 
 use crate::{
-    Error, Result, prompt,
+    apps::is_kept,
+    Decision, Error, Result, prompt,
     room::{Room, Turn},
 };
 use harnex_agents::{Block, Incoming, Link, Opt, Tool, ToolState};
-use harnex_core::{Change, ChangeSet, ChangeState, Check, Mood, Right, Said, Talk, Task, Usage, YOU, now, rules};
+use harnex_core::{Agent, Change, ChangeSet, ChangeState, Check, Mood, Right, Said, Talk, Task, Usage, YOU, now, rules};
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -82,7 +83,7 @@ impl Runner {
         let fresh = Arc::new(AtomicBool::new(false));
         let enough = Arc::new(AtomicBool::new(false));
         let soon = Arc::new(Notify::new());
-        let worker = Worker { soon: soon.clone(), room, agent, link: link.clone(), fresh: fresh.clone(), enough: enough.clone(), stop: stop.subscribe(), live: None, queue: VecDeque::new(), over: None, cost: 0.0 };
+        let worker = Worker { soon: soon.clone(), room, agent, link: link.clone(), fresh: fresh.clone(), enough: enough.clone(), stop: stop.subscribe(), live: None, queue: VecDeque::new(), over: None, cost: 0.0, missed: None };
         Self { jobs, stop, link, fresh, enough, soon, task: tokio::spawn(worker.run(queue)) }
     }
 
@@ -130,6 +131,10 @@ struct Live {
     new: bool,
     /// It has had something to do.
     used: bool,
+    /// What can be chosen in it, as it is set now.
+    options: Vec<Opt>,
+    /// The model it should have and cannot get.
+    missing: Option<String>,
 }
 
 struct Worker {
@@ -146,6 +151,8 @@ struct Worker {
     over: Option<i64>,
     /// What the conversation had cost so far.
     cost: f64,
+    /// The model that is missing, when the person knows of it.
+    missed: Option<String>,
 }
 
 /// What came of a turn.
@@ -388,18 +395,22 @@ impl Worker {
             let rules = prompt::rules(&self.room, &agent, launch.ask_for_no_helpers);
             let tools = engine.access(&self.room.id, &self.agent);
             let opened = link.open(&copy, Some(&tools), &rules, agent.may, agent.session.as_deref()).await;
-            engine.saw(&agent.app, &opened);
-            let opened = opened?;
-            {
-                let mut state = self.room.state();
-                match in_use(&opened.options) {
-                    Some(model) => state.models.insert(self.agent.clone(), model),
-                    None => state.models.remove(&self.agent),
-                };
+            let before = engine.seen(&agent.app).unwrap_or_default();
+            let seen = engine.saw(&agent.app, &opened);
+            if (&before.options, &before.efforts) != (&seen.options, &seen.efforts) {
+                self.room.emit(Change::Seen { app: agent.app.clone(), seen: serde_json::to_value(&seen).unwrap_or_default() });
             }
+            let opened = opened?;
+            let (kept, missing) = keep(&opened.options, &launch.options);
+            // Not when the person chose something else while it was starting.
+            let same = |now: &Agent| now.app == agent.app && now.options == agent.options;
+            if kept.iter().any(|(id, value)| agent.options.get(id) != Some(value)) && same(&self.room.agent(&self.agent)?) {
+                self.room.change_agent(&self.agent, |now| if same(now) { now.options.extend(kept) })?;
+            }
+            self.room.uses(&self.agent, &opened.options);
             self.cost = 0.0;
             self.room.log(&self.agent, if opened.resumed { "Goes on where it was" } else { "Connected" });
-            self.live = Some(Live { link, session: opened.session, incoming, rules: (!opened.knows_rules && !opened.resumed).then_some(rules), new: !opened.resumed, used: false });
+            self.live = Some(Live { link, session: opened.session, incoming, rules: (!opened.knows_rules && !opened.resumed).then_some(rules), new: !opened.resumed, used: false, options: opened.options, missing });
             copy
         };
         Ok(copy)
@@ -416,6 +427,7 @@ impl Worker {
                 self.room.change_agent(&self.agent, |agent| agent.session = Some(session))?;
             }
         }
+        self.say_what_is_missing();
         // With one provider for everybody, it may be too much when all of them ask it at once.
         let _place = self.room.engine.take_place(|| self.room.log(&self.agent, "Waits until another one is through")).await;
         let task = jobs.iter().find_map(|job| job.about);
@@ -429,10 +441,21 @@ impl Worker {
 
         let Some(live) = &mut self.live else { return Err(Error::Missing("The agent")) };
         let (link, session) = (live.link.clone(), live.session.clone());
+        let mut outcome = Outcome::default();
+        let mut hears = Hears { room: self.room.clone(), agent: self.agent.clone(), copy, task, titles: HashMap::new(), steps: 0, context: 0, cost: self.cost, unsent: String::new(), heard: tokio::time::Instant::now(), going: HashSet::new(), told: false, fresh: true, flush: tokio::time::Instant::now(), options: None };
+        // What came since the last turn. It can have gone to another model by itself, when its own was
+        // busy or used up. That is over with the turn: each one begins with what the chat is set to.
+        while let Ok(incoming) = live.incoming.try_recv() {
+            hears.hear(incoming, &mut outcome);
+        }
+        live.options = hears.options.take().unwrap_or_else(|| std::mem::take(&mut live.options));
+        let wanted: Vec<(String, String)> = self.room.agent(&self.agent)?.options.into_iter().filter(|(id, _)| live.options.iter().any(|option| option.id == *id && is_kept(option))).collect();
+        if wanted.iter().any(|(id, value)| live.options.iter().any(|option| option.id == *id && option.value != *value)) {
+            live.options = link.set(&session, std::mem::take(&mut live.options), wanted).await;
+            self.room.uses(&self.agent, &live.options);
+        }
         let say = link.say(&session, &blocks);
         tokio::pin!(say);
-        let mut outcome = Outcome::default();
-        let mut hears = Hears { room: self.room.clone(), agent: self.agent.clone(), copy, task, titles: HashMap::new(), steps: 0, context: 0, cost: self.cost, unsent: String::new(), heard: tokio::time::Instant::now(), going: HashSet::new(), told: false, fresh: true, flush: tokio::time::Instant::now() };
         let turn = loop {
             tokio::select! {
                 biased;
@@ -463,6 +486,14 @@ impl Worker {
         }
         live.rules = None;
         live.new = false;
+        if let Some(options) = hears.options.take() {
+            live.options = options;
+            // By a command of its own, that the person wrote. Then it is what they chose.
+            if jobs.iter().any(|job| job.from == YOU && chooses(&job.text)) {
+                let chosen: Vec<(String, String)> = live.options.iter().filter(|option| is_kept(option) && !option.value.is_empty()).map(|option| (option.id.clone(), option.value.clone())).collect();
+                self.room.change_agent(&self.agent, |agent| agent.options.extend(chosen))?;
+            }
+        }
         self.room.show_words(&self.agent, "", true);
         self.room.end_helpers(&self.agent, harnex_core::HelperState::Done);
         let mut usage = Usage { input: turn.input, output: turn.output, cost: (hears.cost - self.cost).max(0.0) };
@@ -477,6 +508,16 @@ impl Worker {
             outcome.said = "I will not do that.".into();
         }
         Ok(outcome)
+    }
+
+    /// Once for each model, and only when there is something to do.
+    fn say_what_is_missing(&mut self) {
+        let missing = self.live.as_ref().and_then(|live| live.missing.clone());
+        if let Some(model) = missing.as_ref().filter(|_| missing != self.missed) {
+            let now = self.live.as_ref().and_then(|live| in_use(&live.options)).unwrap_or_else(|| "another one".into());
+            let _ = self.room.talk(&self.agent, YOU, Said::Note { text: format!("The model {model} is not there right now, so {} goes on with {now}. It goes back as soon as it can. You can also choose another one.", self.room.name_of(&self.agent)) });
+        }
+        self.missed = missing;
     }
 
     fn compose(&self, jobs: &[Job], copy: &Path) -> Result<Vec<Block>> {
@@ -553,7 +594,9 @@ impl Worker {
         let mut checks = outcome.checks.clone();
         checks.extend(self.room.state().checked.remove(&self.agent).unwrap_or_default());
         let same = change.head == head;
-        if same && checks.is_empty() && change.state == ChangeState::Open {
+        // Of a race the person keeps the best one, and what was stopped in the middle is not finished.
+        let keeps = self.room.engine.keeps_all() && !outcome.stopped && self.room.agent(&self.agent).is_ok_and(|agent| agent.race.is_none());
+        if same && checks.is_empty() && change.state == ChangeState::Open && !keeps {
             return;
         }
         (change.at, change.base, change.head, change.state) = (now(), base, head, ChangeState::Open);
@@ -565,10 +608,17 @@ impl Worker {
         if !checks.is_empty() {
             change.checks = checks;
         }
-        match store.save_change(&self.room.id, &mut change) {
-            Ok(()) => self.room.emit(Change::Changes),
-            Err(why) => self.room.trouble(why.to_string()),
+        if let Err(why) = store.save_change(&self.room.id, &mut change) {
+            return self.room.trouble(why.to_string());
         }
+        if keeps {
+            match self.room.decide_change(change.id, Decision::Keep { undo: HashSet::new(), best: false }).await {
+                Ok(_) => return,
+                // It waits for the person like any other.
+                Err(why) => self.room.trouble(format!("\"{}\" was not kept by itself: {why}", change.title)),
+            }
+        }
+        self.room.emit(Change::Changes);
     }
 
     /// Finishes what is finished, and gives everybody the answer they wait for.
@@ -684,10 +734,30 @@ struct Hears {
     told: bool,
     fresh: bool,
     flush: tokio::time::Instant,
+    /// What can be chosen, when it said so again.
+    options: Option<Vec<Opt>>,
+}
+
+/// What a chat should keep of what its program runs with now, and the model it wanted and did not get.
+/// Without that model nothing is kept: the chat goes back to it as soon as it is there again.
+fn keep(options: &[Opt], wanted: &BTreeMap<String, String>) -> (Vec<(String, String)>, Option<String>) {
+    let missing = options.iter().find(|option| option.kind == "model").and_then(|model| wanted.get(&model.id).filter(|value| **value != model.value));
+    if missing.is_some() {
+        return (vec![], missing.cloned());
+    }
+    let offers = |option: &Opt, value: &str| option.choices.iter().any(|choice| choice.value == value);
+    // An effort that this model has, and that it did not take this time, is still what is wanted.
+    let kept = options.iter().filter(|option| is_kept(option) && offers(option, &option.value) && wanted.get(&option.id).is_none_or(|value| *value == option.value || !offers(option, value)));
+    (kept.map(|option| (option.id.clone(), option.value.clone())).collect(), None)
+}
+
+/// Whether this is a command with which people choose a model in the program itself.
+fn chooses(text: &str) -> bool {
+    text.trim_start().strip_prefix('/').and_then(|rest| rest.split_whitespace().next()).is_some_and(|word| matches!(word, "model" | "effort" | "thinking" | "reasoning"))
 }
 
 /// The model and how hard it thinks, by the names people know: `6.2 Sol · Medium`.
-fn in_use(options: &[Opt]) -> Option<String> {
+pub(crate) fn in_use(options: &[Opt]) -> Option<String> {
     let names: Vec<&str> = ["model", "effort"].iter().filter_map(|kind| {
         let option = options.iter().find(|option| option.kind == *kind)?;
         let name = option.choices.iter().find(|choice| choice.value == option.value).map_or(option.value.as_str(), |choice| choice.name.as_str());
@@ -785,6 +855,10 @@ impl Hears {
                 tokio::spawn(async move { answer.send(room.decide(&agent, wish).await.then_some(false)) });
             }
             // The question that is open is answered with the same news, so this is said once.
+            Incoming::Options(options) => {
+                self.room.uses(&self.agent, &options);
+                self.options = Some(options);
+            }
             Incoming::Cut => outcome.said.clear(),
             Incoming::Gone(_) => {}
         }

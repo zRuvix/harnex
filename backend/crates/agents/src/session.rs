@@ -10,7 +10,7 @@ use harnex_core::{HelperState, Rights, Step};
 use serde_json::{Value, json};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::Path,
     process::Stdio,
     sync::{
@@ -94,6 +94,8 @@ pub enum Incoming {
     Cut,
     /// It waits. `Some(true)` is always, `Some(false)` once, `None` is no.
     May { tool: Tool, answer: oneshot::Sender<Option<bool>> },
+    /// Its model or something else that can be chosen is another one now. All of it, as it is set.
+    Options(Vec<Opt>),
     /// The program ended.
     Gone(String),
 }
@@ -165,6 +167,8 @@ pub struct Link {
     main: Arc<Mutex<String>>,
     /// True while an old conversation is read back, which nobody wants to see again.
     quiet: Arc<AtomicBool>,
+    /// What it lets people set in the newer of the protocol's two ways.
+    newer: Mutex<HashSet<String>>,
 }
 
 impl Link {
@@ -194,7 +198,7 @@ impl Link {
         }
         let who = &can["agentInfo"];
         let version = who["version"].as_str().unwrap_or_default().to_string();
-        Ok(Self { peer, child: child.into(), translator, can: can["agentCapabilities"].clone(), version, ways: can["authMethods"].clone(), launch: launch.clone(), main, quiet })
+        Ok(Self { peer, child: child.into(), translator, can: can["agentCapabilities"].clone(), version, ways: can["authMethods"].clone(), launch: launch.clone(), main, quiet, newer: Mutex::default() })
     }
 
     pub fn is_gone(&self) -> bool {
@@ -283,11 +287,9 @@ impl Link {
     /// Agents can decide for themselves what is safe. In Harnex the person does, so as long as
     /// nobody chose a mode, each is put into the one in which it asks.
     async fn choose(&self, session: &str, opened: &Value, may: Rights) -> Vec<Opt> {
-        let mut options = read_options(opened);
+        let options = read_options(opened);
+        *self.newer.lock().unwrap() = opened["configOptions"].as_array().into_iter().flatten().filter_map(|each| Some(each["id"].as_str()?.to_string())).collect();
         let mut wanted: Vec<(String, String)> = self.launch.options.iter().map(|(id, value)| (id.clone(), value.clone())).collect();
-        // Another model may offer other efforts, so that one goes first.
-        let order = |id: &str, options: &[Opt]| options.iter().find(|option| option.id == id).map_or(3, |option| match option.kind.as_str() { "model" => 0, "mode" => 2, _ => 1 });
-        wanted.sort_by_key(|(id, _)| order(id, &options));
         if let Some(mode) = options.iter().find(|option| option.kind == "mode")
             && !wanted.iter().any(|(id, _)| *id == mode.id) {
                 // Codex runs harmless commands in a sandbox without asking. How tight that is depends on the rights.
@@ -296,14 +298,23 @@ impl Link {
                     wanted.push((mode.id.clone(), asks.into()));
                 }
             }
+        self.set(session, options, wanted).await
+    }
+
+    /// Sets what is wanted and is not so yet, as far as the program offers it. Gives back how it is
+    /// then, which can be something else: whoever wants it has to look.
+    pub async fn set(&self, session: &str, mut options: Vec<Opt>, mut wanted: Vec<(String, String)>) -> Vec<Opt> {
+        // Another model may offer other efforts, so that one goes first.
+        let order = |id: &str| options.iter().find(|option| option.id == id).map_or(3, |option| match option.kind.as_str() { "model" => 0, "mode" => 2, _ => 1 });
+        wanted.sort_by_key(|(id, _)| order(id));
         for (id, value) in wanted {
             let Some(at) = options.iter().position(|option| option.id == id) else { continue };
             if options[at].value == value || !options[at].choices.iter().any(|choice| choice.value == value) {
                 continue;
             }
-            let through = |kind: &str| opened["configOptions"].as_array().is_some_and(|all| all.iter().any(|each| each["id"] == id.as_str())) || !matches!(kind, "mode" | "model");
             let kind = options[at].kind.clone();
-            let answer = if through(&kind) {
+            let newer = self.newer.lock().unwrap().contains(&id) || !matches!(kind.as_str(), "mode" | "model");
+            let answer = if newer {
                 self.peer.ask_soon("session/set_config_option", json!({ "sessionId": session, "configId": id, "value": value }), OPEN).await
             } else if kind == "mode" {
                 self.peer.ask_soon("session/set_mode", json!({ "sessionId": session, "modeId": value }), OPEN).await
@@ -579,6 +590,7 @@ fn read_update(update: &Value, tools: &mut Vec<Tool>) -> Vec<Incoming> {
         "tool_call" | "tool_call_update" => vec![Incoming::Tool(merge(update, tools))],
         "plan" => vec![Incoming::Plan(update["entries"].as_array().into_iter().flatten().filter_map(|entry| Some(Step { text: entry["content"].as_str()?.into(), done: entry["status"] == "completed" })).collect())],
         "usage_update" => vec![Incoming::Context { used: update["used"].as_u64().unwrap_or(0), size: update["size"].as_u64().unwrap_or(0), cost: update["cost"]["amount"].as_f64() }],
+        "config_option_update" => vec![Incoming::Options(read_options(update))],
         _ => vec![],
     }
 }

@@ -38,6 +38,8 @@ pub enum Change {
     /// Something new to look over. Its content is asked for when it is opened.
     Changes,
     Usage { id: Id, input: u64, output: u64 },
+    /// What a program lets people choose is not the same any more.
+    Seen { app: String, seen: serde_json::Value },
     Tabs(serde_json::Value),
     /// All terminals of the person, in every project.
     Terminals(serde_json::Value),

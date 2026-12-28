@@ -84,6 +84,10 @@ pub(crate) fn routes() -> Router<App> {
         .route("/folders/show", post(show_folder))
         .route("/settings", put(settings))
         .route("/here", put(here))
+        .route("/update", get(newer))
+        .route("/update/look", post(look_for_newer))
+        .route("/update/load", post(load_newer))
+        .route("/update/start", post(start_newer))
         .route("/harnesses", get(harnesses))
         .route("/harnesses/{app}", put(set_harness).delete(drop_account))
         .route("/harnesses/{app}/account", post(add_account).put(name_account))
@@ -131,6 +135,8 @@ async fn hello(State(app): State<App>) -> Answer {
         "discord": app.engine.discord(),
         "sounds": app.engine.store.setting::<Value>("sounds").map_err(Error::from)?,
         "servers": app.engine.servers(),
+        "keepAll": app.engine.keeps_all(),
+        "updates": looks_for_newer(&app)?,
         "stopAtLimit": app.engine.store.setting::<bool>("stopAtLimit").map_err(Error::from)?.unwrap_or(true),
     }))
 }
@@ -174,8 +180,31 @@ async fn here(State(app): State<App>, Json(here): Json<harnex_engine::Here>) -> 
     done()
 }
 
+fn looks_for_newer(app: &App) -> Result<bool, Failed> {
+    Ok(app.engine.store.setting::<bool>("updates").map_err(Error::from)?.unwrap_or(true))
+}
+/// Whether there is a newer Harnex. It looks by itself only if the person did not turn that off.
+async fn newer(State(app): State<App>) -> Answer {
+    if looks_for_newer(&app)? {
+        app.updates.look(false).await;
+    }
+    Ok(Json(app.updates.told()))
+}
+async fn look_for_newer(State(app): State<App>) -> Answer {
+    app.updates.look(true).await;
+    Ok(Json(app.updates.told()))
+}
+async fn load_newer(State(app): State<App>) -> Answer {
+    app.updates.load().map_err(|why| Failed(StatusCode::CONFLICT, why))?;
+    Ok(Json(app.updates.told()))
+}
+async fn start_newer(State(app): State<App>) -> Answer {
+    app.updates.start().await.map_err(|why| Failed(StatusCode::CONFLICT, why))?;
+    Ok(Json(app.updates.told()))
+}
+
 async fn settings(State(app): State<App>, Json(new): Json<Value>) -> Answer {
-    for key in ["zone", "stopAtLimit"] {
+    for key in ["zone", "stopAtLimit", "updates", "keepAll"] {
         if let Some(value) = new.get(key).filter(|value| value.is_i64() || value.is_boolean()) {
             app.engine.store.save_setting(key, value).map_err(Error::from)?;
         }

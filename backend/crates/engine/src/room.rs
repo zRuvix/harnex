@@ -144,6 +144,15 @@ impl Room {
         Ok(agent.clone())
     }
 
+    /// Remembers which model it runs with. It stands under what it says.
+    pub(crate) fn uses(&self, id: &str, options: &[harnex_agents::Opt]) {
+        let mut state = self.state();
+        match crate::runner::in_use(options) {
+            Some(model) => state.models.insert(id.into(), model),
+            None => state.models.remove(id),
+        };
+    }
+
     pub(crate) fn wires(&self) -> Vec<Wire> {
         self.state().canvas.wires.clone()
     }
