@@ -1,6 +1,6 @@
 # What is new
 
-## Next
+## 0.2.4
 
 - **Which model it was:** under each answer there is the model that wrote it and how hard it thought. It stays there when you go on with another one.
 - **Said once:** what an agent said on the way no longer stands there twice until it says something else.
