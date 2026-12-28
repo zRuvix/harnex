@@ -1,5 +1,5 @@
 /** One chat: what the person and an agent said, what it did in between, and what came from the others. */
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { ago, long } from '../clock'
 import { YOU, type Id } from '../crew'
 import { chat, go } from '../desk'
@@ -143,7 +143,8 @@ function Helpers({ agent, ids }: { agent: Id; ids: string[] }) {
 
 /** The words as they come, and how long it has been at it. */
 function Now({ id, busy }: { id: Id; busy: boolean }) {
-  const words = useStore((state) => state.words[id])
+  // They can come faster than a long text is drawn. Then some steps are left out.
+  const words = useDeferredValue(useStore((state) => state.words[id]))
   const waking = useStore((state) => state.mood[id] === 'waking')
   const quiet = useStore((state) => !!state.logs[id]?.at(-1)?.text.startsWith('No word from it'))
   const from = useRef(0)

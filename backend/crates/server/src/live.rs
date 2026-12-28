@@ -27,7 +27,10 @@ pub(crate) async fn events(State(app): State<App>, upgrade: WebSocketUpgrade) ->
                 // Nothing comes from the app here, but this notices when it is gone.
                 message = socket.recv() => if matches!(message, Some(Ok(_))) { continue } else { return },
             };
-            tokio::time::sleep_until(next).await;
+            // Even a timer that is over already takes a while on Windows.
+            if next > Instant::now() {
+                tokio::time::sleep_until(next).await;
+            }
             let mut bundle = String::from("[");
             let mut news = Some(first);
             while let Some(event) = news.take() {

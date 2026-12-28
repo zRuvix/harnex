@@ -675,7 +675,7 @@ struct Hears {
     steps: u32,
     context: u64,
     cost: f64,
-    /// Words that the app has not seen yet. They go out together, some twenty times a second.
+    /// Words that the app has not seen yet. They go out at once, or together when many come.
     unsent: String,
     /// When the program was last heard, and what it is in the middle of.
     heard: tokio::time::Instant,
@@ -725,14 +725,15 @@ fn before(talk: &[Talk], agent: &str) -> String {
     format!("This chat went on for a while before, and you start over in it. What you changed is still in your folder. The last things that were said:\n\n{}\n---\n\n", lines.join("\n"))
 }
 
-/// How long words wait for more words. Shorter than anybody can see.
-const FLUSH: Duration = Duration::from_millis(45);
+/// Words that come faster than this go out together. It is how long a screen shows one picture.
+const FLUSH: Duration = Duration::from_millis(16);
 
 impl Hears {
     fn show(&mut self) {
         self.room.show_words(&self.agent, &self.unsent, self.fresh);
         self.unsent.clear();
         self.fresh = false;
+        self.flush = tokio::time::Instant::now() + FLUSH;
     }
 
     /// Nothing came for a while. That is fine while a command runs or the person is asked something.
@@ -754,11 +755,11 @@ impl Hears {
         match incoming {
             Incoming::Text(text) => {
                 outcome.said.push_str(&text);
-                if self.unsent.is_empty() {
-                    // The first ones are there at once.
-                    self.flush = tokio::time::Instant::now() + if self.fresh { Duration::ZERO } else { FLUSH };
-                }
                 self.unsent.push_str(&text);
+                // Without a timer when it is time already: on Windows even the shortest one takes 16 milliseconds.
+                if self.fresh || self.flush <= tokio::time::Instant::now() {
+                    self.show();
+                }
             }
             Incoming::Helper(news) => self.room.helper_news(&self.agent, news),
             Incoming::Picture(picture) => self.keep(outcome, "picture", &picture.bytes),
