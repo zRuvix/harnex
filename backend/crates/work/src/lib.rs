@@ -9,12 +9,15 @@
 //! It works the same for folders that do not use git at all.
 
 mod files;
+mod glance;
 mod parts;
 mod ship;
 
 pub use files::{Listed, Tree};
 pub use parts::{Changed, Part};
 pub use ship::{Check, Loose, Pull, Remark, Ship, Standing};
+
+use glance::{Glance, glance};
 
 use harnex_core::Wrote;
 use parts::{apply, read_diff};
@@ -23,8 +26,10 @@ use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
     process::Stdio,
+    sync::{Arc, Mutex},
+    time::Instant,
 };
-use tokio::{io::AsyncWriteExt, process::Command};
+use tokio::{io::AsyncWriteExt, process::Command, sync::OwnedMutexGuard};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -62,17 +67,30 @@ pub struct Work {
     project: PathBuf,
     git: PathBuf,
     copies: PathBuf,
-    /// One at a time: git locks its own files, and two reviews must not cross.
-    turn: tokio::sync::Mutex<()>,
+    /// Agents get ready and are looked over side by side, each in its own copy. Whatever touches the
+    /// real folder or more than one copy is alone: two reviews must not cross.
+    turn: tokio::sync::RwLock<()>,
+    /// One at a time for each agent.
+    agents: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// The last look at the real folder, with when it began. It has an index too, so there is one at a time.
+    project_now: tokio::sync::Mutex<Option<(Instant, String)>>,
     /// Which state an index was left in. Starting git is slow on Windows, so what is known is not asked again.
-    left: std::sync::Mutex<HashMap<PathBuf, String>>,
+    left: Mutex<HashMap<PathBuf, Left>>,
+}
+
+struct Left {
+    state: String,
+    /// How the folder looked just before. Without it git has to look.
+    glance: Option<Glance>,
+    /// There are files in it that a glance does not see.
+    hides: bool,
 }
 
 impl Work {
     /// `data` is a folder of Harnex's own for this project.
     pub async fn open(project: &Path, data: &Path) -> Result<Self> {
         check_folder(project)?;
-        let work = Self { project: project.into(), git: data.join("history.git"), copies: data.join("copies"), turn: tokio::sync::Mutex::default(), left: std::sync::Mutex::default() };
+        let work = Self { project: project.into(), git: data.join("history.git"), copies: data.join("copies"), turn: tokio::sync::RwLock::default(), agents: Mutex::default(), project_now: tokio::sync::Mutex::default(), left: Mutex::default() };
         std::fs::create_dir_all(&work.copies)?;
         if !work.git.join("HEAD").exists() {
             run(Command::new("git").args(["init", "--quiet", "--bare"]).arg(&work.git), None).await?;
@@ -120,6 +138,18 @@ impl Work {
         }
     }
 
+    /// Lets a name of Harnex's own stand for a state. Git does it when the small file cannot be written.
+    async fn point(&self, name: &str, state: &str) -> Result<()> {
+        let place = self.git.join(name);
+        let new = place.with_extension("new");
+        let wrote = place.parent().is_some_and(|folder| std::fs::create_dir_all(folder).is_ok()) && std::fs::write(&new, format!("{}\n", check_state(state)?)).is_ok() && std::fs::rename(&new, &place).is_ok();
+        if !wrote {
+            let _ = std::fs::remove_file(&new);
+            self.git(["update-ref", name, state]).await?;
+        }
+        Ok(())
+    }
+
     /// Whether a folder still looks the way its index says.
     async fn untouched(&self, folder: &Path, index: &Path) -> bool {
         let mut look = self.command();
@@ -129,14 +159,29 @@ impl Work {
 
     /// Saves how a folder looks now, and gives back the name of that state.
     async fn save(&self, folder: &Path, index: &Path, before: Option<&str>, why: &str) -> Result<String> {
-        let left = self.left.lock().unwrap().remove(index);
-        let same = before.is_some() && left.as_deref() == before && self.untouched(folder, index).await;
-        let state = match before {
-            Some(before) if same => before.to_string(),
-            _ => self.save_all(folder, index, before, why).await?,
+        let left = self.left.lock().unwrap().remove(index).filter(|left| Some(left.state.as_str()) == before);
+        // First the look and then git. What changes in between is seen the next time.
+        let now = glance(folder, self.git.join("info/exclude"), false).await;
+        let left = match left {
+            Some(left) if left.glance.is_some() && left.glance == now => left,
+            Some(left) if self.untouched(folder, index).await => Left { glance: now.filter(|_| !left.hides), ..left },
+            _ => {
+                let state = self.save_all(folder, index, before, why).await?;
+                let hides = self.has_ignored(folder, index).await;
+                Left { state, glance: now.filter(|_| !hides), hides }
+            }
         };
-        self.left.lock().unwrap().insert(index.into(), state.clone());
+        let state = left.state.clone();
+        self.left.lock().unwrap().insert(index.into(), left);
         Ok(state)
+    }
+
+    /// Files that were saved before the project began to ignore them. Git still watches them, and a
+    /// glance does not.
+    async fn has_ignored(&self, folder: &Path, index: &Path) -> bool {
+        let mut look = self.command();
+        look.arg("--git-dir").arg(&self.git).arg("--work-tree").arg(folder).current_dir(folder).env("GIT_INDEX_FILE", index);
+        !run(look.args(["ls-files", "--cached", "--ignored", "--exclude-standard"]), None).await.is_ok_and(|names| names.is_empty())
     }
 
     async fn save_all(&self, folder: &Path, index: &Path, before: Option<&str>, why: &str) -> Result<String> {
@@ -161,11 +206,20 @@ impl Work {
 
     /// The real folder as it is now.
     async fn snapshot(&self) -> Result<String> {
+        let came = Instant::now();
+        let mut look = self.project_now.lock().await;
+        // Many agents that start together share one look, when it began after they asked.
+        if let Some((at, state)) = &*look && *at > came {
+            return Ok(state.clone());
+        }
+        *look = None;
+        let began = Instant::now();
         let last = self.named("refs/harnex/project").await;
         let now = self.save(&self.project, &self.git.join("project.index"), last.as_deref(), "The project").await?;
         if last.as_ref() != Some(&now) {
-            self.git(["update-ref", "refs/harnex/project", &now]).await?;
+            self.point("refs/harnex/project", &now).await?;
         }
+        *look = Some((began, now.clone()));
         Ok(now)
     }
 
@@ -181,11 +235,35 @@ impl Work {
         self.git.join(format!("{agent}.index"))
     }
 
+    /// A copy that git has just put to a state looks like that state. Git left an index for it, so the
+    /// next look does not have to read all of it again. Without that it does, and nothing is lost.
+    ///
+    /// Only in a `new` copy nobody can have written yet. In one that was there before, a program may
+    /// still run and write right behind git, so there git looks once more the next time.
+    async fn know(&self, agent: &str, copy: &Path, state: &str, new: bool) {
+        let index = self.index_of(agent);
+        self.left.lock().unwrap().remove(&index);
+        // What the project ignores is the same in both.
+        let Some(hides) = self.left.lock().unwrap().get(&self.git.join("project.index")).filter(|left| left.state == state).map(|left| left.hides) else { return };
+        let made = git_of(copy).and_then(|git| copy_with_time(&git.join("index"), &index).ok());
+        if made.is_none() {
+            return;
+        }
+        let glance = if hides || !new { None } else { glance(copy, self.git.join("info/exclude"), true).await };
+        self.left.lock().unwrap().insert(index, Left { state: state.into(), glance, hides });
+    }
+
+    async fn only(&self, agent: &str) -> OwnedMutexGuard<()> {
+        let mine = self.agents.lock().unwrap().entry(agent.into()).or_default().clone();
+        mine.lock_owned().await
+    }
+
     /// Gets the agent's copy ready for its next piece of work. With nothing left to look over it is
     /// brought up to date. Otherwise it stays as it is, because the agent is in the middle of something.
     pub async fn prepare(&self, agent: &str) -> Result<PathBuf> {
-        let _turn = self.turn.lock().await;
         check_name(agent)?;
+        let _turn = self.turn.read().await;
+        let _mine = self.only(agent).await;
         let copy = self.copy_of(agent);
         let base = self.named(&Self::base_of(agent)).await;
         let now = if let (true, Some(base)) = (copy.join(".git").exists(), &base) {
@@ -204,16 +282,21 @@ impl Work {
         } else {
             self.snapshot().await?
         };
-        if copy.join(".git").exists() {
+        let new = !copy.join(".git").exists();
+        if !new {
             for args in [vec!["reset", "--quiet", "--hard", &now], vec!["clean", "--quiet", "-fd"]] {
                 run(self.command().arg("-C").arg(&copy).args(args), None).await?;
             }
         } else {
-            let _ = self.git(["worktree", "prune"]).await;
+            // One that is gone from the disk is still in git's list.
+            if self.git.join("worktrees").join(agent).exists() {
+                let _ = self.git(["worktree", "prune"]).await;
+            }
             let place = copy.to_string_lossy().into_owned();
             self.git(["worktree", "add", "--quiet", "--detach", "--force", &place, &now]).await?;
         }
-        self.git(["update-ref", &Self::base_of(agent), &now]).await?;
+        self.point(&Self::base_of(agent), &now).await?;
+        self.know(agent, &copy, &now, new).await;
         self.lend_all(&copy);
         Ok(copy)
     }
@@ -226,7 +309,8 @@ impl Work {
 
     /// What the agent has changed since the person last looked: from which state to which.
     pub async fn collect(&self, agent: &str) -> Result<Option<(String, String)>> {
-        let _turn = self.turn.lock().await;
+        let _turn = self.turn.read().await;
+        let _mine = self.only(agent).await;
         let copy = self.copy_of(agent);
         if !copy.join(".git").exists() {
             return Ok(None);
@@ -249,7 +333,7 @@ impl Work {
                 return Ok(Some((base, before)));
             }
         }
-        self.git(["update-ref", &last, &head]).await?;
+        self.point(&last, &head).await?;
         Ok(Some((base, head)))
     }
 
@@ -257,7 +341,8 @@ impl Work {
     /// is ignored is not among them, and neither are keys and what tools made.
     pub async fn files_of(&self, agent: &str) -> Result<Vec<(String, bool)>> {
         check_name(agent)?;
-        let _turn = self.turn.lock().await;
+        let _turn = self.turn.read().await;
+        let _mine = self.only(agent).await;
         let copy = self.copy_of(agent);
         let list = |args: &[&str]| {
             let mut list = self.command();
@@ -305,7 +390,7 @@ impl Work {
     pub async fn bring(&self, from: &str, to: &str) -> Result<Vec<String>> {
         check_name(to)?;
         let Some((base, head)) = self.collect(from).await? else { return Ok(vec![]) };
-        let _turn = self.turn.lock().await;
+        let _turn = self.turn.write().await;
         let copy = self.copy_of(to);
         let mut writes = vec![];
         for file in self.parts(&base, &head).await? {
@@ -336,7 +421,7 @@ impl Work {
     /// Puts the parts that are kept into the real folder. Either all of them get in, or none.
     /// Gives back which files were written, with what is needed to undo it.
     pub async fn keep(&self, agent: &str, base: &str, head: &str, undone: &HashSet<String>) -> Result<Vec<Wrote>> {
-        let _turn = self.turn.lock().await;
+        let _turn = self.turn.write().await;
         let mut writes = vec![];
         for file in self.parts(base, head).await? {
             if file.parts.iter().all(|part| undone.contains(&part.id)) {
@@ -363,7 +448,7 @@ impl Work {
         let wrote = self.remember(&writes).await?;
         self.write_all(&writes)?;
         // From here on only what comes after counts as new.
-        self.git(["update-ref", &Self::base_of(agent), head]).await?;
+        self.point(&Self::base_of(agent), head).await?;
         self.even_out(agent, head).await?;
         Ok(wrote)
     }
@@ -371,7 +456,7 @@ impl Work {
     /// Undoes what keeping a change did to the real folder, or does it again. What came after it stays.
     /// Either all of it works out, or nothing is touched. Gives back which files were written.
     pub async fn put_back(&self, wrote: &[Wrote], again: bool) -> Result<Vec<String>> {
-        let _turn = self.turn.lock().await;
+        let _turn = self.turn.write().await;
         let mut writes = vec![];
         for file in wrote {
             let (from, to) = if again { (&file.before, &file.after) } else { (&file.after, &file.before) };
@@ -393,7 +478,7 @@ impl Work {
 
     /// What keeping a change did to the real folder, in lines, to read it again later.
     pub async fn kept_parts(&self, wrote: &[Wrote]) -> Result<Vec<Changed>> {
-        let _turn = self.turn.lock().await;
+        let _turn = self.turn.write().await;
         let mut states = vec![];
         for (side, after) in [("before", false), ("after", true)] {
             let index = self.git.join(format!("kept-{side}.index"));
@@ -458,7 +543,7 @@ impl Work {
 
     /// Takes everything the agent did since the last look back out of its copy.
     pub async fn throw_away(&self, agent: &str) -> Result<()> {
-        let _turn = self.turn.lock().await;
+        let _turn = self.turn.write().await;
         let copy = self.copy_of(agent);
         if copy.join(".git").exists() {
             let base = self.word(["rev-parse", &Self::base_of(agent)]).await?;
@@ -475,7 +560,7 @@ impl Work {
         if copy.join(".git").exists() && self.save(&copy, &self.index_of(agent), Some(head), "Work").await? == head {
             let now = self.snapshot().await?;
             run(self.command().arg("-C").arg(&copy).args(["reset", "--quiet", "--hard", &now]), None).await?;
-            self.git(["update-ref", &Self::base_of(agent), &now]).await?;
+            self.point(&Self::base_of(agent), &now).await?;
         }
         Ok(())
     }
@@ -493,7 +578,7 @@ impl Work {
     }
 
     pub async fn forget(&self, agent: &str) -> Result<()> {
-        let _turn = self.turn.lock().await;
+        let _turn = self.turn.write().await;
         check_name(agent)?;
         let copy = self.copy_of(agent);
         for name in LENT {
@@ -587,8 +672,18 @@ fn check_folder(folder: &Path) -> Result<()> {
 
 /// Whether a copy was last put to this state, and its agent did not go anywhere else with git.
 fn stands_at(copy: &Path, state: &str) -> bool {
-    let at = std::fs::read_to_string(copy.join(".git")).ok().and_then(|text| std::fs::read_to_string(copy.join(text.trim().strip_prefix("gitdir: ")?).join("HEAD")).ok());
-    at.is_some_and(|at| at.trim() == state)
+    git_of(copy).and_then(|git| std::fs::read_to_string(git.join("HEAD")).ok()).is_some_and(|at| at.trim() == state)
+}
+
+/// Git looks closer at files that are as new as its index. With a younger index it would trust them.
+fn copy_with_time(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::copy(from, to)?;
+    std::fs::File::options().write(true).open(to)?.set_modified(std::fs::metadata(from)?.modified()?)
+}
+
+/// Where git keeps what is only about this copy.
+fn git_of(copy: &Path) -> Option<PathBuf> {
+    Some(copy.join(std::fs::read_to_string(copy.join(".git")).ok()?.trim().strip_prefix("gitdir: ")?))
 }
 
 fn lend(from: &Path, to: &Path) {

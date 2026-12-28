@@ -333,3 +333,93 @@ async fn the_same_files_are_the_same_change() {
     fs::write(copy.join("a.txt"), TEXT.replace("two", "3")).unwrap();
     assert_ne!(work.collect("a").await.unwrap(), first);
 }
+
+/// Every kind of change is seen, also when nothing had changed the time before.
+#[tokio::test]
+async fn no_change_is_missed_after_a_quiet_look() {
+    let (folder, work, _) = start().await;
+    let shop = folder.path().join("shop");
+    let copy = work.prepare("ann").await.unwrap();
+    let settle = || tokio::time::sleep(std::time::Duration::from_millis(80));
+    let quiet = async || { for _ in 0..3 { settle().await; assert!(work.collect("ann").await.unwrap().is_none()); } };
+    quiet().await;
+    let first = std::fs::read(copy.join("a.txt")).unwrap();
+    // The same size as before.
+    let other: Vec<u8> = first.iter().map(|byte| if byte.is_ascii_lowercase() { b'x' } else { *byte }).collect();
+    std::fs::write(copy.join("a.txt"), &other).unwrap();
+    assert!(work.collect("ann").await.unwrap().is_some(), "other words of the same length");
+    std::fs::write(copy.join("a.txt"), &first).unwrap();
+    quiet().await;
+    std::fs::rename(copy.join("a.txt"), copy.join("z.txt")).unwrap();
+    assert!(work.collect("ann").await.unwrap().is_some(), "another name");
+    std::fs::rename(copy.join("z.txt"), copy.join("a.txt")).unwrap();
+    quiet().await;
+    // What the project begins to ignore is still watched when it was there before.
+    std::fs::write(shop.join("made.log"), "1\n").unwrap();
+    work.prepare("ann").await.unwrap();
+    std::fs::write(shop.join(".gitignore"), "*.log\n").unwrap();
+    work.prepare("ann").await.unwrap();
+    quiet().await;
+    std::fs::write(copy.join("made.log"), "2\n").unwrap();
+    assert!(work.collect("ann").await.unwrap().is_some(), "a file that is ignored now");
+    work.throw_away("ann").await.unwrap();
+    // The real folder counts just the same.
+    settle().await;
+    std::fs::write(shop.join("a.txt"), "new\n").unwrap();
+    work.prepare("ann").await.unwrap();
+    assert_eq!(std::fs::read_to_string(copy.join("a.txt")).unwrap(), "new\n");
+}
+
+/// Many at once, each in its own copy, while the person changes the project.
+#[tokio::test(flavor = "multi_thread")]
+async fn many_get_ready_side_by_side() {
+    let (folder, work, _) = start().await;
+    let work = std::sync::Arc::new(work);
+    for round in 0..2 {
+        let text = format!("round {round}\n");
+        std::fs::write(folder.path().join("shop/a.txt"), &text).unwrap();
+        let all: Vec<_> = (0..6).map(|i| {
+            let (work, text) = (work.clone(), text.clone());
+            tokio::spawn(async move {
+                let agent = format!("a{i}");
+                let copy = work.prepare(&agent).await.unwrap();
+                assert_eq!(std::fs::read_to_string(copy.join("a.txt")).unwrap(), text);
+                std::fs::write(copy.join("own.txt"), &agent).unwrap();
+                let (base, head) = work.collect(&agent).await.unwrap().unwrap();
+                assert_eq!(work.parts(&base, &head).await.unwrap().iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), ["own.txt"]);
+                work.throw_away(&agent).await.unwrap();
+            })
+        }).collect();
+        for each in all { each.await.unwrap(); }
+    }
+}
+
+/// A copy that was only just made, or brought up to date, is written in at once and by programs that still run.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_written_right_away_counts() {
+    let (folder, work, _) = start().await;
+    let file = folder.path().join("shop").join("a.txt");
+    let copy = work.prepare("ann").await.unwrap();
+    for round in 0..4 {
+        let old = std::fs::read(copy.join("a.txt")).unwrap();
+        let same_size: Vec<u8> = old.iter().map(|byte| if byte.is_ascii_alphanumeric() { b'0' + round } else { *byte }).collect();
+        std::fs::write(copy.join("a.txt"), &same_size).unwrap();
+        assert!(work.collect("ann").await.unwrap().is_some(), "round {round}");
+        std::fs::write(copy.join("a.txt"), &old).unwrap();
+        // The project moved on, so the copy is brought up to date.
+        std::fs::write(&file, format!("round {}\n", char::from(b'a' + round))).unwrap();
+        assert_eq!(work.prepare("ann").await.unwrap(), copy);
+        assert_eq!(std::fs::read(copy.join("a.txt")).unwrap(), std::fs::read(&file).unwrap());
+    }
+    // Something writes while git is still at it. Nobody can say which one was first, but what is there at the end has to be seen.
+    for round in 0..6 {
+        std::fs::write(&file, format!("more {round}\n")).unwrap();
+        let place = copy.join("late.txt");
+        let writer = std::thread::spawn(move || for step in 0..60 { let _ = std::fs::write(&place, format!("{round} {step}")); std::thread::sleep(std::time::Duration::from_millis(5)); });
+        work.prepare("ann").await.unwrap();
+        writer.join().unwrap();
+        assert!(work.collect("ann").await.unwrap().is_some(), "late round {round}");
+        std::fs::remove_file(copy.join("late.txt")).unwrap();
+        assert!(work.collect("ann").await.unwrap().is_none());
+    }
+}
