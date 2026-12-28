@@ -22,7 +22,7 @@ export function Edge({ of, at }: { of: Side; at: 'left' | 'right' }) {
   const to = (width: number) => resize(of, Math.round(Math.max(LEAST[of], Math.min(innerWidth * PART / 100, width))))
   const over = () => { from.current = null; delete document.documentElement.dataset.pulls }
   return (
-    <div className="edge" data-of={of} data-at={at} role="separator" aria-orientation="vertical" aria-label={`How wide ${NAMES[of]} is`} aria-valuenow={size} tabIndex={0} title="Drag it. Twice makes it as it was"
+    <div className="edge" data-of={of} data-at={at} role="separator" aria-orientation="vertical" aria-label={`How wide ${NAMES[of]} is`} aria-valuenow={size} tabIndex={0} title="Drag to resize. Double-click to reset"
       onPointerDown={(event) => { if (event.button) return; event.currentTarget.setPointerCapture(event.pointerId); from.current = { x: event.clientX, width: wide(event.currentTarget) }; document.documentElement.dataset.pulls = '' }}
       onPointerMove={(event: PointerEvent<HTMLDivElement>) => { if (from.current) to(from.current.width + (event.clientX - from.current.x) * way) }} onPointerUp={over} onPointerCancel={over} onLostPointerCapture={over}
       onDoubleClick={() => { if (get().sizes[of] !== undefined) resize(of, null) }}

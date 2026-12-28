@@ -6,6 +6,8 @@ import { chat } from '../desk'
 import { Icon } from '../icons'
 import { Bare } from '../parts/Bars'
 import { Code } from '../parts/Code'
+import { Later } from '../parts/Later'
+import { Logo } from '../parts/Loading'
 import { Key, Toggle, menuUnder } from '../parts/Ui'
 import { get, useStore } from '../store'
 
@@ -106,7 +108,7 @@ function File({ path, how, secret, on, onChange }: { path: string; how: string; 
         <input type="checkbox" checked={on} aria-label={`Commit ${path}`} onChange={(event) => onChange(event.target.checked)} />
         <button type="button" aria-expanded={open} onClick={show}><span>{path}</span>{word && <small data-warn={secret || how === 'clash'}>{word}</small>}<Icon name="down" size={14} /></button>
       </div>
-      {open && (what ? what.parts.length ? what.parts.map((part) => <Code key={part.id} part={part} />) : <p className="soft ship-none">{what.binary ? 'A picture or another file without lines.' : 'It is empty.'}</p> : <p className="soft ship-none">Looking…</p>)}
+      {open && (what ? what.parts.length ? what.parts.map((part, i) => <Later key={part.id} first={i < 8} stays height={`${Math.min(part.lines.length, 300) * 21 + 28}px`}>{() => <Code part={part} />}</Later>) : <p className="soft ship-none">{what.binary ? 'A picture or another file without lines.' : 'It is empty.'}</p> : <p className="soft ship-none loads"><Logo />Looking…</p>)}
     </li>
   )
 }

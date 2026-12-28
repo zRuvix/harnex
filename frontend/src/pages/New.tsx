@@ -8,7 +8,7 @@ import { ask, link } from '../live/link'
 import { trouble } from '../live/sync'
 import { FILES_IN, mod } from '../menus'
 import { Mark } from '../parts/Mark'
-import { Nine } from '../parts/Nine'
+import { Loading, Logo } from '../parts/Loading'
 import { menuAt } from '../parts/Ui'
 import { set } from '../store'
 
@@ -100,7 +100,7 @@ export function Finder() {
         onContextMenu={(event) => menuAt(event, { title: row.name, items: [{ label: 'Open', icon: 'chat', run: () => void open(row.path) }, { label: `Show in ${FILES_IN}`, icon: 'folder', disabled: !link.on, run: () => void ask('POST', '/folders/show', { path: row.path }).catch(trouble) }] })}>
         <Mark of={row.path} left={big} />
         <span><b>{row.name}</b><small>{above(row.path)}</small></span>
-        {opening && same(opening, row.path) ? <Nine /> : <time>{here(row) ? 'In Harnex' : row.note}</time>}
+        {opening && same(opening, row.path) ? <Logo /> : <time>{here(row) ? 'In Harnex' : row.note}</time>}
       </button>
     </li>
   )
@@ -114,7 +114,7 @@ export function Finder() {
       </div>
       {!!large.length && <ul className="spots">{large.map((row) => button(row, true))}</ul>}
       {!!rest.length && <section><h2>{typed ? 'This folder' : text ? `${rest.length} found` : 'More on this computer'}</h2><ul className="spot-rows">{few.map((row, i) => button(row, false, !!text && i === 0))}</ul>{few.length < rest.length && <button type="button" className="key finder-all" onClick={() => setAll(true)}>Show all {rest.length}</button>}</section>}
-      {!found && !typed && <p className="none"><Nine />Looking for your projects</p>}
+      {!found && !typed && <Loading>Looking for your projects</Loading>}
       {found && !rows.length && <p className="none">{text ? `No project is called ${text}.` : 'No projects found on this computer. Choose a folder.'}</p>}
     </div>
   )

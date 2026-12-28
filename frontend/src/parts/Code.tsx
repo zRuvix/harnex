@@ -1,8 +1,9 @@
 /** Lines of a change. With `notes`, a person can write something to any of them. */
-import { useRef, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import type { Part } from '../data/changes'
 import { Icon } from '../icons'
 import { get, set, useStore, type LineNote } from '../store'
+import { Later, cut, pieces, widest } from './Later'
 import { Key } from './Ui'
 
 export const notesOf = (change: string) => get().notes[change] ?? []
@@ -18,15 +19,19 @@ export const wordsOf = (notes: LineNote[]) => `Please look at ${notes.length ===
 
 const NONE: LineNote[] = []
 const MOST = 300
-export function Code({ part, path, change }: { part: Part; path?: string; change?: string }) {
+/** What comes and goes in one piece, when it is a long one. */
+const PIECE = 100
+export const Code = memo(function Code({ part, path, change }: { part: Part; path?: string; change?: string }) {
   const notes = useStore((state) => (change ? state.notes[change] : undefined) ?? NONE)
   const [range, setRange] = useState<[number, number] | null>(null)
   const [writes, setWrites] = useState<{ from: number; to: number; text: string; id?: number } | null>(null)
   const pulls = useRef(false)
   // A very long one, like a list of packages, starts with its first lines.
   const [all, setAll] = useState(false)
-  const lines = all || part.lines.length < MOST + 100 ? part.lines : part.lines.slice(0, MOST)
-  const numbers = numbersOf(part)
+  const lines = useMemo(() => (all || part.lines.length < MOST + 100 ? part.lines : part.lines.slice(0, MOST)), [all, part.lines])
+  const numbers = useMemo(() => numbersOf(part), [part.at, part.lines])
+  const cuts = useMemo(() => pieces(lines.length, MOST + 100, PIECE), [lines])
+  const wide = useMemo(() => (cuts.length > 1 ? { minWidth: `calc(${widest(lines)}ch + 110px)` } : undefined), [cuts, lines])
   const may = !!change && !!path
   const mine = notes.filter((note) => note.part === part.id)
   const sorted = (a: number, b: number): [number, number] => (a < b ? [a, b] : [b, a])
@@ -58,21 +63,21 @@ export function Code({ part, path, change }: { part: Part; path?: string; change
     )}
   </>
   return (
-    <pre className="code" data-notes={may}><code
+    <pre className="code" data-notes={may}><code style={wide}
       onPointerMove={(event) => { if (!pulls.current || !range) return; const at = line(document.elementFromPoint(event.clientX, event.clientY) ?? event.target); if (at !== null && at !== range[1]) setRange([range[0], at]) }}
       onPointerUp={() => { if (!pulls.current || !range) return; pulls.current = false; const [from, to] = sorted(...range); setRange(null); setWrites({ from, to, text: '' }) }}
       onPointerCancel={() => { pulls.current = false; setRange(null) }}>
-      {lines.map((text, i) => (
+      {cuts.map(([from, to]) => <Later key={from} first={!from} height={`${to - from}lh`}>{() => lines.slice(from, to).map((text, k) => { const i = from + k; return (
         <div key={i} className="line-row">
           <span data-line={i} data-sign={text[0]} data-lit={!!lit && i >= lit[0] && i <= lit[1]}>
             {may && <button type="button" className="line-add" aria-label={`Write something to line ${numbers[i]}`} title="Write something to this line. Drag for several."
               onPointerDown={(event) => { if (event.button) return; event.preventDefault(); pulls.current = true; setWrites(null); setRange([i, i]) }}
               onClick={(event) => { event.stopPropagation(); if (event.detail === 0) setWrites({ from: i, to: i, text: '' }) }}><Icon name="plus" size={13} /></button>}
-            <i>{text[0] === '-' ? '' : numbers[i]}</i><u>{text[0].trim()}</u>{text.slice(1) || ' '}
+            <i>{text[0] === '-' ? '' : numbers[i]}</i><u>{text[0].trim()}</u>{cut(text.slice(1)) || ' '}
           </span>
           {may && after(i)}
         </div>
-      ))}
+      ) })}</Later>)}
     </code>{lines.length < part.lines.length && <button type="button" className="code-more" onClick={(event) => { event.stopPropagation(); setAll(true) }}>Show all {part.lines.length} lines</button>}</pre>
   )
-}
+})

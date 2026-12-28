@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ACCESS, accessOf, type Agent, type Id, type Rights } from '../crew'
 import { go } from '../desk'
-import { harnessOf, nameFor, turn, type Opt } from '../data/harnesses'
+import { chosenIn, harnessOf, nameFor, turn } from '../data/harnesses'
 import { Icon } from '../icons'
 import { shareItems } from '../menus'
 import { addFiles } from '../shelf'
@@ -86,11 +86,10 @@ type Settings = Pick<Agent, 'may' | 'options'>
 export function How({ app, now, onChange }: { app?: string; now: Settings; onChange: (change: Partial<Settings>) => void }) {
   const harness = useStore(() => harnessOf(app))
   const access = accessOf(now.may)
-  const value = (option: Opt) => now.options?.[option.id] ?? harness?.setup.options[option.id] ?? option.value
   return <>
-    {harness?.seen?.options.filter(({ kind, choices }) => (kind === 'model' || kind === 'effort') && choices.length > 0).map((option) => {
-      const chosen = option.choices.find((choice) => choice.value === value(option))
-      return <Pick key={option.id} label={option.name} title={option.name} name={chosen?.name ?? (value(option) || option.name)} short={option.kind !== 'model'} icon={option.kind === 'model' ? 'sparkle' : 'speed'} items={() => option.choices.map((choice): Item => ({ label: choice.name, detail: choice.about, checked: choice.value === value(option), run: () => onChange({ options: { ...now.options, [option.id]: choice.value } }) }))} />
+    {chosenIn(harness, now.options).map((option) => {
+      const chosen = option.choices.find((choice) => choice.value === option.value)
+      return <Pick key={option.id} label={option.name} title={option.name} name={chosen?.name ?? (option.value || option.name)} short={option.kind !== 'model'} icon={option.kind === 'model' ? 'sparkle' : 'speed'} items={() => option.choices.map((choice): Item => ({ label: choice.name, detail: choice.about, checked: choice.value === option.value, run: () => onChange({ options: { ...now.options, [option.id]: choice.value } }) }))} />
     })}
     <Pick short label="Access" title="How freely it works" name={access.name} icon={access.icon} items={() => ACCESS.map((each): Item => ({ label: each.name, detail: each.about, icon: each.icon, checked: each === access, run: () => onChange({ may: { ...now.may, ...each.may } as Rights }) }))} />
   </>

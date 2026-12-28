@@ -4,6 +4,7 @@ import { Icon } from '../icons'
 import { browserHere } from '../live/hear'
 import { Bare } from '../parts/Bars'
 import { Live } from '../parts/Live'
+import { Logo } from '../parts/Loading'
 import { Key, menuAt, menuUnder, tint } from '../parts/Ui'
 import { agentOf, get, nameOf, set, useStore, type Tab } from '../store'
 import { DOES, another, close, step, take, visit } from '../tabs'
@@ -80,7 +81,7 @@ function Page({ tab }: { tab: Tab }) {
         <Bare icon="back" label="Back" size={18} onClick={() => step(id, 'back')} />
         <Bare icon="right" label="Forward" size={18} onClick={() => step(id, 'forward')} />
         <Bare icon="reload" label="Load it again" size={18} onClick={() => step(id, 'reload')} />
-        <label className="find-in"><input ref={field} value={url} aria-label="The address" placeholder="An address, like localhost:3000" spellCheck={false} autoComplete="off" onChange={(event) => setUrl(event.target.value)} onFocus={(event) => event.target.select()} />{tab.loading && <small>Loading</small>}</label>
+        <label className="find-in"><input ref={field} value={url} aria-label="The address" placeholder="An address, like localhost:3000" spellCheck={false} autoComplete="off" onChange={(event) => setUrl(event.target.value)} onFocus={(event) => event.target.select()} />{tab.loading && <span role="status" aria-label="Loading"><Logo size={18} /></span>}</label>
         <Bare icon="chat" label={`Open the chat with ${name}`} size={19} onClick={() => chat(owner)} />
         <Bare icon="close" label="Close the page" size={19} onClick={() => close(id)} />
       </form>

@@ -7,6 +7,7 @@ import { hold } from '../actions'
 import { calm } from '../fx'
 import { Icon } from '../icons'
 import { Bare } from '../parts/Bars'
+import { Loading } from '../parts/Loading'
 import { Choice, Dots, Key, Name, Toggle, tint } from '../parts/Ui'
 import { changeAgent, set, useStore } from '../store'
 import { chat, go } from '../desk'
@@ -65,7 +66,7 @@ function Plans() {
   if (!link.on || (!all.length && !looks)) return null
   return <>
     <h2 className="part-head">Your plans</h2>
-    {!all.length && <p className="soft">Looking…</p>}
+    {!all.length && <Loading>Asking your agents</Loading>}
     <ul className="plans">{all.map(({ id, told, plan }) => (
       <li key={id}>
         <span className="plan-of"><Icon name={iconOf(id)} size={20} /><b>{nameFor(id)}</b><small>{told?.account?.plan}</small></span>

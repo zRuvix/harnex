@@ -6,6 +6,8 @@ import { Icon } from '../icons'
 import { ask } from '../live/link'
 import { at, trouble } from '../live/sync'
 import { Bare } from '../parts/Bars'
+import { Later, cut, pieces, widest } from '../parts/Later'
+import { Loading } from '../parts/Loading'
 import { Media, iconOf, openPath, seenAs, srcOf } from '../parts/Look'
 import { sizeOf } from '../parts/Picture'
 import { Edge } from '../parts/Edge'
@@ -19,7 +21,9 @@ interface Waits { by: Id; how: string; change: string }
 interface Folder { name: string; path: string; folders: Map<string, Folder>; files: Listed[]; waits: number }
 
 const MOST_ROWS = 400
-const MOST_TEXT = 1_500_000
+const MOST_TEXT = 16_000_000
+/** Up to so many lines a text is there in one piece, so that it can be searched and picked as a whole. */
+const WHOLE = 2000
 const LATER = { new: 'New', gone: 'Goes away', changed: 'Changed' } as Record<string, string>
 const nameIn = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
@@ -124,7 +128,7 @@ export function Tree({ find }: { find: string }) {
   return (
     <div className="tree" data-open={!!place}>
       <div className="tree-list" ref={box} onKeyDown={onKey}>
-        {!list ? <p className="none">Looking…</p> : words ? <>
+        {!list ? <Loading>Looking for files</Loading> : words ? <>
           {hits.slice(0, MOST_ROWS).map((file) => leaf(file, 0, true))}
           {!hits.length && <p className="none">No file fits that.</p>}
           {hits.length > MOST_ROWS && <p className="none">And {hits.length - MOST_ROWS} more. Write a bit more of the name.</p>}
@@ -159,7 +163,9 @@ function Preview({ path, by, size, round, wait }: { path: string; by?: Id; size:
   }, [path, by, media, size, round])
   useEffect(() => { if (!large) return; const onKey = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') setLarge(false) }; addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey) }, [large])
   const text = what && 'text' in what ? what.text : null
-  const lines = useMemo(() => (text === null ? '' : Array.from({ length: text.replace(/\n$/, '').split('\n').length }, (_, i) => i + 1).join('\n')), [text])
+  const lines = useMemo(() => (text === null ? [] : text.replace(/\n$/, '').split('\n')), [text])
+  const cuts = useMemo(() => pieces(lines.length, WHOLE, 200), [lines])
+  const wide = useMemo(() => (cuts.length > 1 ? { minWidth: `calc(${widest(lines) + String(lines.length).length}ch + 60px)` } : undefined), [cuts, lines])
   return (
     <section className="preview" aria-label={path}>
       <header>
@@ -169,8 +175,10 @@ function Preview({ path, by, size, round, wait }: { path: string; by?: Id; size:
       </header>
       {wait && <button type="button" className="preview-wait" onClick={() => void go('review', { change: wait.change })}><Icon name={anyOf(wait.by)?.icon ?? 'cpu'} size={17} /><span>{wait.how === 'gone' ? `${nameOf(wait.by)} wants to delete this file.` : wait.how === 'new' ? `${nameOf(wait.by)} made this file. It is not in your project yet.` : `This is how ${nameOf(wait.by)} changed it. Your project still has the old one.`}</span><b>Look at the change</b></button>}
       {media ? <div className="preview-media"><Media key={round} path={path} by={by} onOpen={() => setLarge(true)} /><p className="soft">This file cannot be shown.</p></div>
-        : !what ? <p className="none">Looking…</p>
-        : text !== null ? text ? <div className="preview-text"><pre aria-hidden="true">{lines}</pre><pre tabIndex={0}>{text}</pre></div> : <p className="none">This file is empty.</p>
+        : !what ? <Loading />
+        : text !== null ? text ? <div className="preview-text" tabIndex={0}><div style={wide}>{cuts.map(([from, to]) => (
+          <Later key={from} className="preview-piece" first={!from} height={`${to - from}lh`}>{() => <><pre aria-hidden="true" style={{ minWidth: `calc(${String(lines.length).length}ch + 26px)` }}>{Array.from({ length: to - from }, (_, i) => from + i + 1).join('\n')}</pre><pre>{lines.slice(from, to).map(cut).join('\n')}</pre></>}</Later>
+        ))}</div></div> : <p className="none">This file is empty.</p>
         : <div className="preview-none"><Icon name="file" size={42} /><p>{'no' in what && what.no}</p></div>}
       {large && <button type="button" className="large" aria-label="Close" onClick={() => setLarge(false)}><img src={srcOf(path, by)} alt={nameIn(path)} /></button>}
     </section>

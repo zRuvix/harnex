@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { ago, minute } from '../clock'
 import { FOUND, foundOf } from '../crew'
 import type { Change, Changed, Part } from '../data/changes'
@@ -6,7 +7,7 @@ import { calm, crumble } from '../fx'
 import { Icon } from '../icons'
 import { Bare } from '../parts/Bars'
 import { Edge } from '../parts/Edge'
-import { Key, Name, menuAt, menuUnder, tint } from '../parts/Ui'
+import { Key, Name, Toggle, menuAt, menuUnder, tint } from '../parts/Ui'
 import { agentOf, anyOf, get, nameOf, set, useStore } from '../store'
 import { give, tell } from '../story'
 import { ask, link } from '../live/link'
@@ -16,6 +17,7 @@ import { Words, plain } from '../parts/Words'
 import { harnessOf } from '../data/harnesses'
 import type { Harbor } from '../data/git'
 import { Code, dropNotes, wordsOf } from '../parts/Code'
+import { Later } from '../parts/Later'
 import { Ship, ShipRow, useHarbor } from './Ship'
 import { act, at as here } from '../live/sync'
 
@@ -23,7 +25,14 @@ const edit = (id: string, change: (old: Change) => Change) => set(({ changes }) 
 const choose = (id: string, part: string, choice: Part['choice']) => edit(id, (old) => ({ ...old, files: old.files.map((file) => ({ ...file, parts: file.parts.map((each) => (each.id === part ? { ...each, choice } : each)) })) }))
 const chooseAll = (id: string, choice: Part['choice']) => edit(id, (old) => ({ ...old, files: old.files.map((file) => ({ ...file, parts: file.parts.map((each) => ({ ...each, choice: each.choice ?? choice })) })) }))
 const partsOf = (change: Change) => change.files.flatMap(({ parts }) => parts)
-const count = (change: Change, sign: string) => partsOf(change).reduce((sum, { lines }) => sum + lines.filter((line) => line.startsWith(sign)).length, 0)
+/** Lines stay the same as long as they are the same list, so each list is counted once. */
+const counted = new WeakMap<string[], { '+': number; '-': number }>()
+function tally({ lines }: Part) {
+  let sum = counted.get(lines)
+  if (!sum) { sum = { '+': 0, '-': 0 }; for (const { 0: sign } of lines) if (sign === '+' || sign === '-') sum[sign]++; counted.set(lines, sum) }
+  return sum
+}
+const count = (change: Change, sign: '+' | '-') => partsOf(change).reduce((sum, part) => sum + tally(part)[sign], 0)
 
 /** Reads what agents changed, and says yes or no to every part of it. */
 export function Review() {
@@ -36,6 +45,7 @@ function WithShip() {
 function Changes({ now, look }: { now?: Harbor | null; look?: () => Promise<unknown> }) {
   const changes = useStore((state) => state.changes)
   const wanted = useStore((state) => state.change)
+  const keepAll = useStore((state) => state.keepAll)
   const [reads, setReads] = useState(innerWidth > 900 || !!wanted)
   const open = changes.filter(({ state }) => state === 'open')
   const past = changes.filter(({ state }) => state !== 'open')
@@ -45,14 +55,15 @@ function Changes({ now, look }: { now?: Harbor | null; look?: () => Promise<unkn
   const ships = git && (wanted === 'ship' || (!picked && !open.length))
   const change = picked ?? open[0] ?? past[0]
   const show = (id: string) => { set({ change: id }); setReads(true) }
-  if (!change && !ships) return <div className="page scroll"><h1>Review</h1><p className="none">Nothing to look at. What agents change shows up here before it stays.</p></div>
+  if (!change && !ships) return <div className="page scroll"><h1>Review</h1><p className="none">{keepAll ? 'Nothing yet. What agents change is kept by itself and shows up here.' : 'Nothing to look at. What agents change shows up here before it stays.'}</p><KeepAll /></div>
   return (
     <div className="page review" data-reads={reads}>
       <nav className="chats" aria-label="Changes">
         {git && <ShipRow now={now} on={ships} onOpen={() => show('ship')} />}
+        <KeepAll />
         <h2>To look at</h2>
         {open.map((each) => <Row key={each.id} change={each} on={!ships && each.id === change?.id} onOpen={show} />)}
-        {!open.length && <p className="none">You have seen everything.</p>}
+        {!open.length && <p className="none">{keepAll ? 'What agents change is kept by itself.' : 'You have seen everything.'}</p>}
         {past.length > 0 && <h2>Seen</h2>}
         {past.map((each) => <Row key={each.id} change={each} on={!ships && each.id === change?.id} onOpen={show} />)}
       </nav>
@@ -60,6 +71,13 @@ function Changes({ now, look }: { now?: Harbor | null; look?: () => Promise<unkn
       {ships ? <Ship now={now} look={look!} onBack={() => setReads(false)} /> : <Reading key={change.id} change={change} onBack={() => setReads(false)} />}
     </div>
   )
+}
+
+/** For who does not want to press the same key every time. */
+function KeepAll() {
+  const on = useStore((state) => state.keepAll)
+  if (!link.on) return null
+  return <div className="keep-all" title="Counts from the next time an agent is done. What it has waiting here is kept with it."><span>Keep everything by itself</span><Toggle on={on} label="Keep everything by itself" onChange={(keepAll) => set({ keepAll })} /></div>
 }
 
 function Row({ change, on, onOpen }: { change: Change; on: boolean; onOpen: (id: string) => void }) {
@@ -71,7 +89,7 @@ function Row({ change, on, onOpen }: { change: Change; on: boolean; onOpen: (id:
   )
 }
 
-const SEEN = { kept: 'You kept it', back: 'You sent it back', undone: 'You undid it', dropped: 'Another one was better' }
+const SEEN = { kept: 'Kept', back: 'You sent it back', undone: 'You undid it', dropped: 'Another one was better' }
 /** What was kept can go out of the folder again, and what was undone can come back. */
 const canTurn = ({ state, wrote }: Change) => (state === 'kept' || state === 'undone') && !!wrote?.length
 async function turn(change: Change) {
@@ -123,6 +141,7 @@ function Reading({ change: raw, onBack }: { change: Change; onBack: () => void }
   }, [past, raw.id])
   const change = past && later ? { ...raw, files: later } : raw
   const parts = partsOf(change)
+  const places = new Map(parts.map((part, i) => [part, i]))
   const [at, setAt] = useState(0)
   const [note, setNote] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
@@ -133,7 +152,8 @@ function Reading({ change: raw, onBack }: { change: Change; onBack: () => void }
   const lost = notes?.filter((each) => !parts.some(({ id }) => id === each.part)) ?? []
   const left = parts.filter(({ choice }) => !choice).length
   const now = parts[Math.min(at, parts.length - 1)]
-  const see = (index: number) => { const next = Math.min(parts.length - 1, Math.max(0, index)); setAt(next); box.current?.querySelector(`[data-part="${parts[next].id}"]`)?.scrollIntoView({ block: 'nearest' }) }
+  // Those around it are there before it scrolls. Otherwise they push it away when they get their real height.
+  const see = (index: number) => { const next = Math.min(parts.length - 1, Math.max(0, index)); flushSync(() => setAt(next)); box.current?.querySelector(`[data-part="${parts[next].id}"]`)?.scrollIntoView({ block: 'nearest' }) }
   const decide = (part: Part, choice: 'keep' | 'undo') => {
     if (choice === 'undo') crumble(box.current?.querySelector(`[data-part="${part.id}"] .code`), '#3a3a3a')
     choose(change.id, part.id, part.choice === choice ? undefined : choice)
@@ -183,15 +203,15 @@ function Reading({ change: raw, onBack }: { change: Change; onBack: () => void }
             <article key={file.path}>
               <h2><Icon name={file.how === 'gone' ? 'trash' : 'file'} size={17} />{link.on && file.how !== 'gone' ? <button type="button" className="to-file" title="Open it in Files" onClick={() => openPath(file.path, open ? change.by : undefined)}>{file.path}</button> : file.path}{file.how === 'new' ? <small>New</small> : file.how === 'gone' ? <small>Goes away</small> : null}</h2>
               {file.parts.map((part) => {
-                const index = parts.indexOf(part)
+                const index = places.get(part)!
                 return (
-                  <div key={part.id} className="part" data-part={part.id} data-now={open && part.id === now?.id} data-choice={part.choice} onClick={() => setAt(index)}
-                    onContextMenu={(event) => menuAt(event, { title: part.about, items: [{ label: 'Keep it', icon: 'check', keys: 'Y', disabled: !open, checked: part.choice === 'keep', run: () => decide(part, 'keep') }, { label: 'Undo it', icon: 'undo', keys: 'X', disabled: !open, checked: part.choice === 'undo', run: () => decide(part, 'undo') }, { label: 'Ask about it', icon: 'chat', run: () => setNote(`About "${part.about.toLowerCase()}": `) }] })}>
+                  <Later key={part.id} first={index < 8 || Math.abs(index - at) < 12} stays height={`${Math.min(part.lines.length, 300) * 21 + 70}px`} className="part" data-part={part.id} data-now={open && part.id === now?.id} data-choice={part.choice} onClick={() => setAt(index)}
+                    onContextMenu={(event) => menuAt(event, { title: part.about, items: [{ label: 'Keep it', icon: 'check', keys: 'Y', disabled: !open, checked: part.choice === 'keep', run: () => decide(part, 'keep') }, { label: 'Undo it', icon: 'undo', keys: 'X', disabled: !open, checked: part.choice === 'undo', run: () => decide(part, 'undo') }, { label: 'Ask about it', icon: 'chat', run: () => setNote(`About "${part.about.toLowerCase()}": `) }] })}>{() => <>
                     <div className="part-head-row"><b>{part.about}</b>
                       {open ? <span className="keys"><Key icon="check" on={part.choice === 'keep'} onClick={() => decide(part, 'keep')}>Keep</Key><Key icon="undo" on={part.choice === 'undo'} onClick={() => decide(part, 'undo')}>Undo</Key></span> : part.choice && <small>{part.choice === 'keep' ? 'Kept' : 'Undone'}</small>}</div>
                     {part.choice !== 'undo' && file.binary && file.how !== 'gone' && <Media key={change.at} path={file.path} by={open ? change.by : undefined} />}
                     {part.choice !== 'undo' && part.lines.length > 0 && <Code part={part} path={file.path} change={open ? change.id : undefined} />}
-                  </div>
+                  </>}</Later>
                 )
               })}
             </article>
@@ -276,16 +296,25 @@ function Turn({ change }: { change: Change }) {
   )
 }
 
-/** The files as dots: a dot for every line, lit where something changed. */
+/** The files as dots: a dot for every few lines, lit where something changed. However long the files are, all of them fit. */
+const ROWS = 160
 function FileMap({ change, now, onGo }: { change: Change; now?: string; onGo: (id: string) => void }) {
+  const files = useMemo(() => {
+    const step = Math.max(3, Math.ceil(change.files.reduce((sum, { size }) => sum + size, 0) / ROWS))
+    return change.files.map((file) => {
+      const rows = Array.from<unknown, Part[]>({ length: Math.ceil(file.size / step) }, () => [])
+      for (const part of file.parts) for (let i = Math.floor(part.at / step), to = Math.min(rows.length - 1, Math.floor((part.at + part.lines.length) / step)); i <= to; i++) rows[i].push(part)
+      return { ...file, rows }
+    })
+  }, [change.files])
   return (
     <div className="file-map" aria-hidden="true">
-      {change.files.map((file) => (
+      {files.map((file) => (
         <div key={file.path}>
-          {Array.from({ length: Math.ceil(file.size / 3) }, (_, i) => {
-            const part = file.parts.find(({ at, lines }) => i >= Math.floor(at / 3) && i <= Math.floor((at + lines.length) / 3))
+          {file.rows.map((here, i) => {
+            const part = here.find(({ id }) => id === now) ?? here[0]
             const wide = 3 + ((i * 7 + file.size) % 5)
-            const minus = part ? part.lines.filter((line) => line[0] === '-').length : 0
+            const minus = here.some((each) => tally(each)['-'])
             return <span key={i} onClick={() => part && onGo(part.id)} data-part={!!part} data-now={!!part && part.id === now} data-gone={part?.choice === 'undo'}>{Array.from({ length: wide }, (_, j) => <i key={j} data-lit={part ? (minus && j === wide - 1 ? '-' : '+') : undefined} />)}</span>
           })}
         </div>

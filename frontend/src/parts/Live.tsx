@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { link, socket } from '../live/link'
+import { Loading } from './Loading'
 import { nameOf, type Doing, type Tab } from '../store'
 
 const W = 1280
@@ -138,7 +139,7 @@ function View({ id, name, taken, holds }: { id: string; name: string; taken: boo
           for (const key of keys.current) if (key.toLowerCase() === event.key.toLowerCase()) { keys.current.delete(key); send({ do: 'held', key, down: false }) }
         }} />
       {holds && <p key={String(locked)} className="browser-hold">{locked ? <>The page has your mouse. <kbd>Esc</kbd> gives it back</> : 'Press the page to play'}</p>}
-      {!there && <p className="browser-wait">Waiting for the first picture</p>}
+      {!there && <Loading className="browser-wait">Waiting for the first picture</Loading>}
     </>
   )
 }

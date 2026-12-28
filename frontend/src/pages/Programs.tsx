@@ -1,6 +1,6 @@
 /** Every program that can be an agent, with a page of settings for each, and the one provider they can share. */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { OWN, PROVIDER_ICON, addAccount, again, check, dropAccount, harnessOf, iconOf, look, lookAround, nameAccount, nameFor, newer, saveProvider, saveSetup, stateOf, terminal, turn, update, type Format, type Harness, type Knob, type Variable } from '../data/harnesses'
+import { OWN, PROVIDER_ICON, addAccount, again, check, chosenIn, dropAccount, harnessOf, iconOf, look, lookAround, nameAccount, nameFor, newer, saveProvider, saveSetup, stateOf, terminal, turn, update, type Format, type Harness, type Knob, type Variable } from '../data/harnesses'
 import { Icon, type IconName } from '../icons'
 import { link } from '../live/link'
 import { Bare } from '../parts/Bars'
@@ -194,7 +194,7 @@ function One({ harness }: { harness: Harness }) {
 
     {!!seen?.options.length && <section className="group">
       <h2>What new chats start with</h2>
-      {seen.options.filter(({ choices }) => choices.length).map((option) => {
+      {[...chosenIn(harness), ...seen.options.filter(({ kind, choices }) => kind !== 'model' && kind !== 'effort' && choices.length)].map((option) => {
         const now = setup.options[option.id] ?? option.value
         const chosen = option.choices.find(({ value }) => value === now)
         return <Row key={option.id} name={option.name} about={chosen?.about}><Pick label={option.name} title={option.name} name={chosen?.name ?? (now || 'Choose')} items={() => option.choices.map((choice): Item => ({ label: choice.name, detail: choice.about, checked: choice.value === now, run: () => save({ options: { ...setup.options, [option.id]: choice.value } }) }))} /></Row>

@@ -13,6 +13,7 @@ import type { Item } from './Menu'
 import { NeedsKey } from './Needs'
 import { PlanKey } from './Plans'
 import { menuUnder } from './Ui'
+import { UpdateKey } from './Update'
 
 interface BareProps { icon: IconName; label: string; keys?: string; size?: number; on?: boolean; disabled?: boolean; menu?: boolean; onClick: (event: React.MouseEvent<HTMLButtonElement>) => void }
 
@@ -63,6 +64,7 @@ export function Top() {
       </nav>}
       <span className="top-space" />
       {!list && <PlanKey />}
+      <UpdateKey />
       {page === 'canvas' && <Zoom />}
       {project && <Bare icon={paused ? 'play' : 'pause'} label={paused ? 'Let everyone go on' : 'Pause everyone'} on={paused} size={20} onClick={() => set({ paused: !paused })} />}
       <Bare icon="terminal" label={drawer ? 'Put the terminals away' : 'Terminal'} keys={mod('`')} on={drawer} size={20} onClick={toggleDrawer} />

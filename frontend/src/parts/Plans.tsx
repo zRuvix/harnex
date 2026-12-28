@@ -6,6 +6,7 @@ import { go } from '../desk'
 import { Icon } from '../icons'
 import { get, set, useStore } from '../store'
 import { Bare } from './Bars'
+import { Logo } from './Loading'
 
 const heat = (used: number) => (used >= FULL ? 'full' : used >= NEARLY ? 'near' : undefined)
 const usePlans = () => planRows(useStore((state) => state.harnesses))
@@ -57,16 +58,17 @@ export function PlanBox() {
 
 function Rows({ busy, onLook }: { busy: boolean; onLook: () => void }) {
   const all = usePlans()
+  const asking = useStore((state) => state.asking)
   useMinute()
   const seen = Math.max(0, ...all.map(({ harness }) => harness.plan?.at ?? 0))
   const leave = (page: 'usage' | 'settings', program?: string) => { set({ planBox: null }); void go(page, page === 'settings' ? { part: 'programs', program: program ?? null } : undefined) }
   return <>
-    <header><b>Your plans</b><small role="status">{busy ? 'Looking…' : seen ? ago(at(seen)) : ''}</small><Bare icon="reload" label="Look again" size={18} disabled={busy} onClick={onLook} /></header>
+    <header><b>Your plans</b><small className="loads" role="status">{busy ? <><Logo size={16} />Looking…</> : seen ? ago(at(seen)) : ''}</small><Bare icon="reload" label="Look again" size={18} disabled={busy} onClick={onLook} /></header>
     <ul>{all.map(({ harness, most }) => (
       <li key={harness.id}><button type="button" onClick={() => leave('settings', harness.id)}>
         <Icon name={iconOf(harness.id)} size={22} />
         <span className="plan-top"><b>{nameFor(harness.id)}</b><small title={harness.told?.account?.who}>{harness.told?.account?.plan}</small></span>
-        {most ? <span className="plan-windows">{harness.plan!.limits.map((limit) => <Window key={limit.name} limit={limit} />)}</span> : <small className="plan-none">{nothing(harness, busy)}</small>}
+        {most ? <span className="plan-windows">{harness.plan!.limits.map((limit) => <Window key={limit.name} limit={limit} />)}</span> : <small className="plan-none">{nothing(harness, asking.includes(harness.id))}</small>}
       </button></li>
     ))}</ul>
     {!all.length && <p className="none">None of your agents can say how much of a plan is used. Claude Code, Codex, Grok and Antigravity can.</p>}
