@@ -23,6 +23,16 @@
   color-scheme: dark;
   -webkit-font-smoothing: antialiased;
 }
+/* The words over a thing, see `Tips.tsx`. */
+.tip { position: fixed; z-index: 100; top: 0; left: 0; display: flex; align-items: center; gap: 9px; width: max-content; max-width: min(340px, calc(100vw - 16px)); padding: 7px 12px 8px; border-radius: calc(10px * var(--k)); font-size: 14px; font-weight: 550; line-height: 1.35; color: #111; background: #fff; pointer-events: none; animation: tip .1s; }
+.tip span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 8; white-space: pre-line; overflow-wrap: anywhere; } .tip kbd { flex: none; font: inherit; color: #757575; }
+.tip::before { position: absolute; bottom: 100%; left: var(--arrow, 50%); width: 14px; height: 7px; margin: 0 0 -1px -7px; clip-path: polygon(50% 0, 100% 100%, 0 100%); content: ''; background: #fff; }
+.tip[data-above='true']::before { top: 100%; bottom: auto; margin: -1px 0 0 -7px; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+@keyframes tip { from { opacity: 0; } }
+/* Nothing shows a scrollbar, also not what is made later: it scrolls all the same. Only here,
+   so that nobody has to think of it. */
+*, *::before, *::after { scrollbar-width: none !important; }
+*::-webkit-scrollbar { display: none !important; }
 @supports (corner-shape: squircle) {
   :root { --k: 1.65; }
   *, *::before, *::after { corner-shape: squircle; }
@@ -60,7 +70,8 @@ input:focus-visible, textarea:focus-visible { outline: none; }
   .app, .app > .page:has(> .edge), .tree { position: relative; }
   .edge { position: absolute; z-index: 9; display: block; inset: 0 auto 0 0; grid-row: 1 / -1; grid-column: 2; width: 10px; margin-left: -10px; cursor: ew-resize; touch-action: none; outline: none; }
   .edge::after { position: absolute; inset: 20px 4px; border-radius: 1px; content: ''; }
-  .edge:is(:hover, :focus-visible, :active)::after { background: #fff; }
+  /* With the mouse the pointer says enough. Only the keyboard needs to see where it is. */
+  .edge:focus-visible::after { background: #4a4a4a; }
   .edge[data-of='chat'] { grid-row: 2 / 3; grid-column: 3; margin-left: 0; } .edge[data-of='list'] { margin-left: -9px; }
   [data-pulls] * { cursor: ew-resize !important; } [data-pulls] iframe { pointer-events: none; }
 }
@@ -127,7 +138,7 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 .map { position: absolute; z-index: 2; right: 14px; bottom: 14px; width: 176px; height: 112px; border-radius: calc(13px * var(--k)); background: var(--card); touch-action: none; cursor: crosshair; }
 
 /* Menus -------------------------------------------------------------------- */
-.menu { position: fixed; z-index: 50; display: grid; min-width: 232px; max-width: min(320px, calc(100vw - 16px)); max-height: calc(100vh - 16px); padding: 6px; border-radius: calc(15px * var(--k)); overflow: hidden auto; scrollbar-width: none; background: #242424; outline: none; user-select: none; }
+.menu { position: fixed; z-index: 50; display: grid; min-width: 232px; max-width: min(320px, calc(100vw - 16px)); max-height: calc(100vh - 16px); padding: 6px; border-radius: calc(15px * var(--k)); overflow: hidden auto; background: #242424; outline: none; user-select: none; }
 .menu[data-long] { max-height: min(320px, calc(100vh - 16px)); overscroll-behavior: contain; }
 .menu[data-long] .menu-title { position: sticky; z-index: 1; top: -6px; margin-top: -6px; padding-top: 12px; background: #242424; }
 .menu[data-long] button { scroll-margin: 40px 0 6px; }
@@ -149,7 +160,6 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 .menu-label small { color: var(--soft); font-size: 13px; }
 .menu kbd { margin-left: 14px; color: var(--soft); font: 500 13px 'Onest Variable', sans-serif; white-space: nowrap; }
 .menu button:hover:enabled:not(:focus) { background: #363636; }
-.menu[data-long] { scrollbar-width: thin; scrollbar-color: #555 transparent; }
 .menu-find { position: sticky; z-index: 1; top: -6px; display: flex; align-items: center; gap: 9px; margin: -6px -6px 4px; padding: 8px 16px 6px; color: var(--soft); background: #242424; }
 .menu-find input { flex: 1; min-width: 0; height: 32px; color: var(--ink); font-size: 15px; outline: none; }
 .menu-find input::placeholder { color: var(--soft); opacity: 1; }
@@ -160,7 +170,7 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 @media (max-width: 900px) {
   .app, .app[data-list='true'], .app[data-page='canvas'][data-panel='true'], .app[data-page='canvas'][data-panel='true'][data-list='true'] { grid-template: 52px minmax(0, 1fr) / 0 minmax(0, 1fr); padding: 0; }
   .stage { border-radius: 0; }
-  .rail { top: auto; bottom: 12px; left: 50%; flex-direction: row; max-width: calc(100% - 20px); padding: 1px 6px; overflow: auto hidden; scrollbar-width: none; translate: -50% 0; } .rail hr { display: none; }
+  .rail { top: auto; bottom: 12px; left: 50%; flex-direction: row; max-width: calc(100% - 20px); padding: 1px 6px; overflow: auto hidden; translate: -50% 0; } .rail hr { display: none; }
   .map { bottom: 66px; }
   .top { padding-right: 8px; }
   .pages, .zoom .bare { display: none; }
