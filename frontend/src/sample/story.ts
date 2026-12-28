@@ -76,7 +76,7 @@ function ask(from: Id, text: string, more: { always?: boolean; open?: boolean } 
   const id = newId()
   addTalk({ id, kind: 'ask', from, to: YOU, text, ...more })
   setMood(from, 'ask')
-  sfx.pop()
+  sfx.ask()
   return new Promise((resolve) => {
     answer = { id, from, give: (how) => {
       answer = undefined
@@ -258,7 +258,7 @@ function take(id: number, to: Id, by: Id = YOU) {
   addTalk({ id: newId(), kind: 'hand', from: by, to, task: id, title: task.title, there: true })
   if (!agentOf(to)?.title) changeAgent(to, { title: task.title })
   board.ringAt(to, colorOf(to), 260)
-  sfx.gulp()
+  if (by === YOU) sfx.sent(); else sfx.team()
   void work(to, async () => {
     const mine = () => get().tasks.find((each) => each.id === id && each.owner === to && each.done < 1)
     const steps = task.steps?.length || 1

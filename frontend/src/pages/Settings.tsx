@@ -6,7 +6,7 @@ import { mod } from '../menus'
 import { Edge } from '../parts/Edge'
 import { Choice, Toggle } from '../parts/Ui'
 import { set, useStore, type State } from '../store'
-import { sfx } from '../sound'
+import { Hearing } from './Hearing'
 import { Programs, ProviderPage, Row } from './Programs'
 import { Servers } from './Servers'
 
@@ -19,6 +19,7 @@ const PARTS: { id: string; name: string; icon: IconName }[] = [
   { id: 'look', name: 'Look and motion', icon: 'palette' },
   { id: 'canvas', name: 'Canvas', icon: 'sort' },
   { id: 'told', name: 'What you hear about', icon: 'bell' },
+  { id: 'sounds', name: 'Sounds', icon: 'sound' },
   { id: 'discord', name: 'Discord', icon: 'user' },
   { id: 'keys', name: 'Keys', icon: 'keyboard' },
 ]
@@ -34,17 +35,17 @@ export function Settings() {
       <section key={part + (program ?? '')} className="settings-main"><div className="narrow">
         {part === 'programs' ? <Programs /> : part === 'provider' ? <ProviderPage /> : part === 'servers' ? <Servers /> : <>
           <h1>{name}</h1>
-          {part === 'look' && <Look />}{part === 'canvas' && <Board />}{part === 'agents' && <Agents />}{part === 'browser' && <Web />}{part === 'told' && <Told />}{part === 'discord' && <Discord />}{part === 'keys' && <Keys />}
+          {part === 'look' && <Look />}{part === 'canvas' && <Board />}{part === 'agents' && <Agents />}{part === 'browser' && <Web />}{part === 'told' && <Told />}{part === 'sounds' && <Hearing />}{part === 'discord' && <Discord />}{part === 'keys' && <Keys />}
         </>}
       </div></section>
     </div>
   )
 }
 
-type Switch = 'snap' | 'dots' | 'map' | 'sound' | 'wheelZoom' | 'askRun' | 'calm' | 'stopAtLimit'
+type Switch = 'snap' | 'dots' | 'map' | 'wheelZoom' | 'askRun' | 'calm' | 'stopAtLimit'
 function Switch({ name, about, of, not }: { name: string; about?: string; of: Switch; not?: boolean }) {
   const on = useStore((state) => state[of])
-  return <Row name={name} about={about}><Toggle on={not ? !on : on} label={name} onChange={(next) => { set({ [of]: not ? !next : next } as Partial<State>); if (of === 'sound' && next) sfx.done() }} /></Row>
+  return <Row name={name} about={about}><Toggle on={not ? !on : on} label={name} onChange={(next) => set({ [of]: not ? !next : next } as Partial<State>)} /></Row>
 }
 
 function Look() {
@@ -53,7 +54,6 @@ function Look() {
     <div className="dot-try" aria-hidden="true" style={{ backgroundImage: `radial-gradient(#8a8a8a ${1.3 * size}px, transparent ${1.3 * size + 0.4}px)` }} />
     <Row name="Dots" about="How large the dots of the canvas are."><Choice label="Dots" value={size} onChange={(value) => set({ size: value })} options={[{ value: 0.7, name: 'Small' }, { value: 1, name: 'Medium' }, { value: 1.6, name: 'Large' }]} /></Row>
     <Switch of="calm" not name="Motion" about="What you delete falls apart into dots." />
-    <Switch of="sound" name="Sounds" about="A short click for every message and every task." />
   </>
 }
 function Board() {

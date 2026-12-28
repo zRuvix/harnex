@@ -143,12 +143,12 @@ class Board {
 
   /** Goes over the wires, one after the other. False when a wire was taken away under it, or there was none. */
   async send(from: Id, to: Id, color: string, title?: string): Promise<boolean> {
+    if (from === YOU) sfx.sent(); else if (to !== YOU) sfx.team()
     // The person is not on the canvas. What they say lights up where it arrives.
     if (from === YOU || to === YOU) { this.ringAt(from === YOU ? to : from, color, 260); return true }
     if (get().page !== 'canvas') return true
     const hops = this.route(from, to)
     if (!hops) return false
-    sfx.blow()
     for (const { wire, back } of hops) {
       const made = get().wires.find(({ id }) => id === wire)
       const found = made && this.wayOf(made)
@@ -157,7 +157,6 @@ class Board {
       if (!get().wires.some(({ id }) => id === wire)) return false
     }
     this.ringAt(to, color, title ? 200 : 110)
-    if (title) sfx.gulp(); else sfx.pop()
     return true
   }
 
