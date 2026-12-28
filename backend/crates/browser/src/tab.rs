@@ -583,11 +583,12 @@ impl Tab {
         }
     }
 
-    /// The page as a PNG, for the shelf or for an agent that wants to see how it looks.
+    /// The page as a JPEG, for the shelf or for an agent that wants to see how it looks. Programs send
+    /// every picture of a chat along again and again, and a PNG is some ten times as large.
     pub async fn picture(&self) -> Result<Vec<u8>> {
         self.does("look", None);
         self.glow(true);
-        let answer = self.ask("Page.captureScreenshot", json!({ "format": "png", "captureBeyondViewport": false, "optimizeForSpeed": true })).await;
+        let answer = self.ask("Page.captureScreenshot", json!({ "format": "jpeg", "quality": 80, "captureBeyondViewport": false, "optimizeForSpeed": true })).await;
         self.glow(false);
         let answer = answer?;
         BASE64.decode(answer["data"].as_str().unwrap_or_default()).map_err(|_| Error::Slow)

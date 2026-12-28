@@ -487,10 +487,10 @@ async fn browser(room: &Arc<Room>, agent: &str, what: &str, args: &Value) -> Res
             let host = info.url.split('/').nth(2).unwrap_or("page").replace(':', "-");
             let current = room.state().turns.get(agent).and_then(|turn| turn.task);
             let note = Some(word(args, "note")).filter(|note| !note.is_empty()).map_or(info.title, Into::into);
-            let file = room.keep_file(agent, &format!("{host}.png"), &bytes, &note, current)?;
+            let file = room.keep_file(agent, &format!("{host}.jpg"), &bytes, &note, current)?;
             room.log(agent, format!("Took a picture of {host}"));
             let mut content = text(format!("On the shelf as file {}. Share it with `share_file`.", file.id))?;
-            content.push(json!({ "type": "image", "mimeType": "image/png", "data": BASE64.encode(&bytes) }));
+            content.push(json!({ "type": "image", "mimeType": "image/jpeg", "data": BASE64.encode(&bytes) }));
             return Ok(content);
         }
         _ => return no(format!("There is no tool called browser_{what}")),

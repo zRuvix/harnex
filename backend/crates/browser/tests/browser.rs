@@ -105,7 +105,7 @@ async fn an_agent_uses_a_page() {
 
     assert!(tab.go(&format!("http://127.0.0.1:{closed}/")).await.is_err(), "Harnex itself stays closed");
     assert!(tab.go("file:///etc/passwd").await.is_err());
-    assert!(tab.picture().await.unwrap().starts_with(b"\x89PNG"));
+    assert!(tab.picture().await.unwrap().starts_with(b"\xff\xd8\xff"));
 
     // The person takes over.
     let tab: Arc<_> = tab;
