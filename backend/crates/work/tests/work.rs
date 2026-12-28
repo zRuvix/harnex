@@ -415,9 +415,19 @@ async fn what_is_written_right_away_counts() {
     for round in 0..6 {
         std::fs::write(&file, format!("more {round}\n")).unwrap();
         let place = copy.join("late.txt");
-        let writer = std::thread::spawn(move || for step in 0..60 { let _ = std::fs::write(&place, format!("{round} {step}")); std::thread::sleep(std::time::Duration::from_millis(5)); });
-        work.prepare("ann").await.unwrap();
+        // Git may clean away what came before it was through, so it is written until then and once more, however slow the computer is.
+        let through = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = through.clone();
+        let writer = std::thread::spawn(move || for step in 0.. {
+            let last = seen.load(std::sync::atomic::Ordering::SeqCst);
+            let wrote = std::fs::write(&place, format!("{round} {step}"));
+            if last && wrote.is_ok() { break; }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        });
+        let ready = work.prepare("ann").await;
+        through.store(true, std::sync::atomic::Ordering::SeqCst);
         writer.join().unwrap();
+        ready.unwrap();
         assert!(work.collect("ann").await.unwrap().is_some(), "late round {round}");
         std::fs::remove_file(copy.join("late.txt")).unwrap();
         assert!(work.collect("ann").await.unwrap().is_none());
