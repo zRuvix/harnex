@@ -15,17 +15,17 @@ const HELP: &str = "Harnex lets AI agents work together on your projects.
 
 fn main() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1).peekable();
-    let runtime = tokio::runtime::Runtime::new()?;
+    let small = harnex_agents::small_runtime;
     match args.peek().map(String::as_str) {
         // These are started by Harnex itself and speak over their input and output.
         #[cfg(debug_assertions)]
-        Some("demo-agent") => runtime.block_on(harnex_agents::demo::run()),
-        Some("agent") => runtime.block_on(harnex_engine::own_agent()),
-        Some("mcp-bridge") => runtime.block_on(harnex_agents::bridge::run()),
+        Some("demo-agent") => small()?.block_on(harnex_agents::demo::run()),
+        Some("agent") => small()?.block_on(harnex_engine::own_agent()),
+        Some("mcp-bridge") => small()?.block_on(harnex_agents::bridge::run()),
         Some("doctor") => doctor(),
         Some("help" | "--help" | "-h") => print!("{HELP}"),
         Some("--version" | "-V") => println!("harnex {}", env!("CARGO_PKG_VERSION")),
-        _ => return runtime.block_on(serve(args)),
+        _ => return tokio::runtime::Runtime::new()?.block_on(serve(args)),
     }
     Ok(())
 }

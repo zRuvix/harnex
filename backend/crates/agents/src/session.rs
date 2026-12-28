@@ -3,6 +3,7 @@
 use crate::{
     Error, Launch, Result,
     peer::{Call, Peer},
+    pipes::{self, Started},
 };
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use harnex_core::{HelperState, Rights, Step};
@@ -177,9 +178,8 @@ impl Link {
             let peer = Peer::new(input, output, ear);
             (peer.clone(), None, Some(tokio::spawn(crate::pi::translate(launch.clone(), theirs, peer.last_words.clone()))))
         } else {
-            let mut child = spawn(launch, cwd)?;
-            let (Some(input), Some(output), Some(errors)) = (child.stdout.take(), child.stdin.take(), child.stderr.take()) else { return Err(Error::Gone(String::new())) };
-            let peer = Peer::new(input, output, ear);
+            let Started { child, input, output, errors } = spawn(launch, cwd).await?;
+            let peer = Peer::new(output, input, ear);
             tokio::spawn(remember(errors, peer.last_words.clone()));
             (peer, Some(child), None)
         };
@@ -365,15 +365,20 @@ impl Link {
 }
 
 /// Starts the program with its input and output in our hands.
-pub(crate) fn spawn(launch: &Launch, cwd: &Path) -> Result<Child> {
+pub(crate) async fn spawn(launch: &Launch, cwd: &Path) -> Result<Started> {
     let mut command = Command::new(&launch.program);
-    command.args(&launch.args).env("PATH", crate::path::now()).envs(launch.env.iter().map(|(name, value)| (name, value))).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    command.args(&launch.args).env("PATH", crate::path::now()).envs(launch.env.iter().map(|(name, value)| (name, value))).current_dir(cwd).kill_on_drop(true);
     // Its own group, so that what it started ends with it.
     #[cfg(unix)]
     command.process_group(0);
     #[cfg(windows)]
-    command.creation_flags(0x0800_0000); // no console window
-    Ok(command.spawn()?)
+    {
+        // No console window. Harnex's own agent starts everything else without one too, so it can do
+        // without the hidden console that Windows would run beside each of them.
+        let own = std::env::current_exe().is_ok_and(|harnex| harnex == launch.program);
+        command.creation_flags(if own { 0x0000_0008 } else { 0x0800_0000 });
+    }
+    Ok(pipes::start(command).await?)
 }
 
 /// Keeps the last things it complained about, for when somebody asks why it stopped.

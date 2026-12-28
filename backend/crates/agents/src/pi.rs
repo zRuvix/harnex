@@ -1,7 +1,7 @@
 //! Pi's own language, translated. Pi reads commands and writes events, one JSON object to a line.
 //! To the rest of Harnex it looks like every other agent.
 
-use crate::{Launch, peer::LastWords, session::{remember, spawn}};
+use crate::{Launch, peer::LastWords, pipes::Started, session::{remember, spawn}};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -158,8 +158,7 @@ async fn start(launch: &Launch, params: &Value, say: &Out, asked: &Arc<Mutex<Has
         launch.args.extend(["--model".into(), format!("harnex/{model}").into()]);
     }
     let cwd = params["cwd"].as_str().unwrap_or(".");
-    let mut child = spawn(&launch, Path::new(cwd)).map_err(|why| (-32603, why.to_string()))?;
-    let (Some(output), Some(mut input), Some(errors)) = (child.stdout.take(), child.stdin.take(), child.stderr.take()) else { return Err((-32603, "Pi did not start".into())) };
+    let Started { child, mut input, output, errors } = spawn(&launch, Path::new(cwd)).await.map_err(|why| (-32603, why.to_string()))?;
     tokio::spawn(remember(errors, words.clone()));
     let (to, mut commands) = mpsc::unbounded_channel::<Value>();
     tokio::spawn(async move {

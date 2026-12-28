@@ -14,6 +14,7 @@ mod path;
 pub mod local_http;
 mod peer;
 mod pi;
+mod pipes;
 mod provider;
 mod session;
 
@@ -24,6 +25,11 @@ pub use path::{Look, find};
 pub use peer::{Call, Peer};
 pub use provider::{Door, Format, PRESETS, Preset, Provider};
 pub use session::{Block, Helper, Incoming, Link, McpAccess, Opened, Opt, Pick, Picture, Tool, ToolState, Turn};
+
+/// What the programs run on that Harnex starts of itself. There can be many, and they mostly wait.
+pub fn small_runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
