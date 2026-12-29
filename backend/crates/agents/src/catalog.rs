@@ -56,8 +56,10 @@ pub(crate) enum Asks {
 pub(crate) enum Start {
     /// The program itself, with these words.
     Itself(&'static [&'static str]),
-    /// A small translator from npm. `program_in` is the variable that tells it which program to use.
-    Adapter { package: &'static str, version: &'static str, entry: &'static str, program_in: &'static str },
+    /// The program itself, in a language of its own. `claude.rs` translates.
+    Claude,
+    /// The same with Codex, and `codex.rs`.
+    Codex,
     /// Harnex itself, with another word.
     Own,
     /// Pi speaks a language of its own. `pi.rs` translates.
@@ -130,7 +132,6 @@ const NONE: Harness = Harness {
     install: "", install_windows: None, sign_in: "", docs: "", draws: false, takes: &[], helpers: Helpers::Tool, quiet_ways: &[], key: None, knobs: &[], home: None, asks: Asks::Nothing, update: &[], newest: &[],
 };
 
-/// The adapters' versions are fixed, so that an update of theirs cannot change what Harnex starts.
 pub const HARNESSES: &[Harness] = &[
     Harness {
         id: OWN, name: "HarneX Agent", icon: "harnex", start: Start::Own, docs: "https://github.com/zRuvix/Harnex#harnex-agent", takes: &[Google, Chat, Anthropic, Responses], helpers: Helpers::Told,
@@ -144,7 +145,7 @@ pub const HARNESSES: &[Harness] = &[
     },
     Harness {
         id: "claude", name: "Claude Code", icon: "claude", programs: &["claude"],
-        start: Start::Adapter { package: "@agentclientprotocol/claude-agent-acp", version: "0.119.2", entry: "dist/index.js", program_in: "CLAUDE_CODE_EXECUTABLE" },
+        start: Start::Claude,
         install: "npm install -g @anthropic-ai/claude-code", sign_in: "claude auth login", docs: "https://code.claude.com/docs", takes: &[Anthropic], helpers: Helpers::Told, key: Some("ANTHROPIC_API_KEY"),
         home: Some("CLAUDE_CONFIG_DIR"), asks: Asks::Claude, update: &["update"],
         knobs: &[
@@ -156,7 +157,7 @@ pub const HARNESSES: &[Harness] = &[
     },
     Harness {
         id: "codex", name: "Codex", icon: "openai", programs: &["codex"],
-        start: Start::Adapter { package: "@agentclientprotocol/codex-acp", version: "2.18.0", entry: "dist/index.js", program_in: "CODEX_PATH" },
+        start: Start::Codex,
         install: "npm install -g @openai/codex", sign_in: "codex login", docs: "https://developers.openai.com/codex", draws: true, takes: &[Responses], helpers: Helpers::Told, key: Some("OPENAI_API_KEY"),
         home: Some("CODEX_HOME"), asks: Asks::Codex, update: &["update"],
         quiet_ways: &[("api-key", "CODEX_API_KEY"), ("api-key", "OPENAI_API_KEY")],
@@ -369,19 +370,14 @@ impl Harness {
         !self.update.is_empty() || self.package().is_some()
     }
 
-    pub fn needs_node(&self) -> bool {
-        matches!(self.start, Start::Adapter { .. })
-    }
-
     /// What to type to get it, on this system.
     pub fn how_to_get(&self) -> &'static str {
         self.install_windows.filter(|_| cfg!(windows)).unwrap_or(self.install)
     }
 
     fn app(&self, look: &Look, own: &str) -> App {
-        let there = self.find_in(look, own).is_some();
-        let here = there && (!self.needs_node() || look.find("node").is_some());
-        let hint = if here { "On this computer".into() } else if there { "Needs Node.js for its adapter".into() } else { self.how_to_get().into() };
+        let here = self.find_in(look, own).is_some();
+        let hint = if here { "On this computer" } else { self.how_to_get() }.into();
         App { id: self.id.into(), name: self.name.into(), icon: self.icon, here, hint, draws: self.draws, off: false }
     }
 }

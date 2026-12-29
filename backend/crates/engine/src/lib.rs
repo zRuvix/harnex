@@ -209,7 +209,6 @@ impl Engine {
         self.store.save_canvas(&project.id, &new.canvas)?;
         for agent in new.agents {
             let agent = agent.into_agent(self);
-            self.prepare(&agent.app);
             self.store.save_agent(&project.id, &agent)?;
         }
         self.emit(&project.id, Change::Project(project.clone()));

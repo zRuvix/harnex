@@ -133,7 +133,6 @@ impl Room {
 
     pub fn add_agent(&self, new: NewAgent) -> Result<Agent> {
         let agent = new.into_agent(&self.engine);
-        self.engine.prepare(&agent.app);
         let mut state = self.state();
         if state.agent(&agent.id).is_some() {
             return no("There is one with this name for itself already");
@@ -164,7 +163,6 @@ impl Room {
             whole["runsOn"] = self.engine.name_of(app).into();
             whole["icon"] = harnex_agents::harness(app).map_or("cpu", |app| app.icon).into();
             whole["options"] = serde_json::json!({});
-            self.engine.prepare(app);
         }
         // One choice leaves the others alone. With `null` it is what is usual again.
         for (option, value) in edit.get("options").and_then(|all| all.as_object()).into_iter().flatten() {

@@ -49,6 +49,10 @@ impl Peer {
         let peer = Self { out, waiting: waiting.clone(), next: Arc::default(), last_words: Arc::default() };
         tokio::spawn(async move {
             while let Some(message) = to_write.recv().await {
+                if message.is_null() {
+                    let _ = output.shutdown().await;
+                    break;
+                }
                 let mut line = message.to_string();
                 if line.contains("\"harnexAgent\"") {
                     // There are keys in there, and a log is read by many.
@@ -92,6 +96,11 @@ impl Peer {
             hear(&me, None);
         });
         peer
+    }
+
+    /// Says nothing more, which the other side takes for the end of the program.
+    pub(crate) fn close(&self) {
+        let _ = self.out.send(Value::Null);
     }
 
     pub fn is_gone(&self) -> bool {

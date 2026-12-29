@@ -10,8 +10,7 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     ffi::OsString,
-    path::{Path, PathBuf},
-    time::Duration,
+    path::PathBuf,
 };
 
 /// What the person set for one program. It counts for every agent that runs on it.
@@ -46,8 +45,7 @@ pub struct Launch {
     pub program: PathBuf,
     pub args: Vec<OsString>,
     pub env: Vec<(String, String)>,
-    /// It speaks Pi's own language and not the common one.
-    pub(crate) pi: bool,
+    pub(crate) speaks: Speaks,
     /// Goes along when a conversation is opened.
     pub(crate) meta: Value,
     /// It reports helpers by itself, so they are not looked for among its tools.
@@ -61,9 +59,19 @@ pub struct Launch {
     pub anywhere: bool,
 }
 
+/// The language of a program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Speaks {
+    /// The common one.
+    Common,
+    Claude,
+    Codex,
+    Pi,
+}
+
 impl Launch {
     fn new(program: PathBuf) -> Self {
-        Self { program, args: vec![], env: vec![], pi: false, meta: Value::Null, tells_helpers: false, quiet_ways: vec![], options: BTreeMap::new(), ask_for_no_helpers: false, anywhere: false }
+        Self { program, args: vec![], env: vec![], speaks: Speaks::Common, meta: Value::Null, tells_helpers: false, quiet_ways: vec![], options: BTreeMap::new(), ask_for_no_helpers: false, anywhere: false }
     }
 
     /// Says something along with every conversation, over the program's own input.
@@ -91,8 +99,8 @@ impl Launch {
 /// The key of the shared provider travels in here, never in a file or in the words of a command.
 const KEY: &str = "HARNEX_PROVIDER_KEY";
 
-/// How to start one of them. `tools` is where Harnex keeps what it had to fetch.
-pub async fn launch(id: &str, setup: &Setup, provider: Option<&Provider>, tools: &Path) -> Result<Launch> {
+/// How to start one of them.
+pub fn launch(id: &str, setup: &Setup, provider: Option<&Provider>) -> Result<Launch> {
     if is_demo(id) {
         let mut launch = Launch::new(crate::catalog::itself()?);
         launch.word("demo-agent");
@@ -120,15 +128,18 @@ pub async fn launch(id: &str, setup: &Setup, provider: Option<&Provider>, tools:
         }
         Start::Pi => {
             let mut launch = Launch::new(program);
-            launch.pi = true;
+            launch.speaks = Speaks::Pi;
             launch
         }
-        Start::Adapter { package, version, entry, program_in } => {
-            let node = crate::find("node").ok_or_else(|| Error::Missing("Node.js".into()))?;
-            let folder = adapter(tools, package, version).await?;
-            let mut launch = Launch::new(node);
+        Start::Claude => {
+            let mut launch = Launch::new(program);
+            launch.speaks = Speaks::Claude;
+            launch
+        }
+        Start::Codex => {
+            let mut launch = Launch::new(program);
+            launch.speaks = Speaks::Codex;
             launch.anywhere = true;
-            launch.word(folder.join("node_modules").join(package).join(entry)).set(program_in, program.to_string_lossy());
             launch
         }
     };
@@ -142,42 +153,6 @@ pub async fn launch(id: &str, setup: &Setup, provider: Option<&Provider>, tools:
     }
     launch.quiet_ways = known.quiet_ways.iter().filter(|(_, needs)| needs.is_empty() || launch.has(needs)).map(|(way, _)| *way).collect();
     Ok(launch)
-}
-
-/// Fetches an adapter once. After that it starts four times as fast, and without the network.
-async fn adapter(tools: &Path, package: &str, version: &str) -> Result<PathBuf> {
-    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let folder = tools.join(format!("{}-{version}", package.rsplit('/').next().unwrap_or(package)));
-    if folder.join("ready").exists() {
-        return Ok(folder);
-    }
-    let _one = ONE.lock().await;
-    if folder.join("ready").exists() {
-        return Ok(folder);
-    }
-    let npm = crate::find("npm").ok_or_else(|| Error::Missing("npm, which comes with Node.js,".into()))?;
-    std::fs::create_dir_all(&folder)?;
-    std::fs::write(folder.join("package.json"), "{ \"private\": true }\n")?;
-    let mut command = tokio::process::Command::new(npm);
-    // The programs themselves are here already, so the copies that adapters bring along are left out.
-    command.args(["install", "--omit=optional", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"]).arg(format!("{package}@{version}")).env("PATH", crate::path::now()).current_dir(&folder).stdin(std::process::Stdio::null()).kill_on_drop(true);
-    #[cfg(windows)]
-    command.creation_flags(0x0800_0000);
-    let done = tokio::time::timeout(Duration::from_secs(240), command.output()).await.map_err(|_| Error::Slow)??;
-    if !done.status.success() {
-        let why: String = String::from_utf8_lossy(&done.stderr).lines().rfind(|line| !line.trim().is_empty()).unwrap_or("npm did not say why").chars().take(240).collect();
-        return Err(Error::Said(format!("Its adapter could not be fetched: {why}")));
-    }
-    std::fs::write(folder.join("ready"), version)?;
-    Ok(folder)
-}
-
-/// Gets what is needed for this one, so that its first start is not the slow one.
-pub async fn prepare(id: &str, tools: &Path) {
-    let Some(Start::Adapter { package, version, .. }) = harness(id).map(|known| &known.start) else { return };
-    if let Err(why) = adapter(tools, package, version).await {
-        tracing::info!("{id}: {why}");
-    }
 }
 
 /// Writes a value to a place with dots in it.

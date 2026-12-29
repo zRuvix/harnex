@@ -20,6 +20,8 @@ mod kind {
     pub type Errors = In;
 }
 
+pub(crate) use kind::Out;
+
 /// A program that was started. `input` is what it reads, and the other two are what it writes.
 pub(crate) struct Started {
     pub child: Child,

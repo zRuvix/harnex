@@ -1,13 +1,17 @@
 //! Coding agents, whatever they are called.
 //!
 //! Harnex speaks one language with all of them: the Agent Client Protocol, JSON-RPC over the
-//! program's own input and output. Claude Code, Codex, Grok Build, OpenCode, Gemini CLI, Copilot and
-//! many more understand it, some through a small adapter. Pi has a language of its own, which
-//! `pi.rs` translates. Nothing else in Harnex knows which one it talks to.
+//! program's own input and output. Grok Build, OpenCode, Gemini CLI, Copilot and
+//! many more are spoken to in it. Claude Code, Codex and Pi have languages of their own, which
+//! `claude.rs`, `codex.rs` and `pi.rs` translate, with the program itself behind them and nothing in
+//! between. Nothing else in Harnex knows which one it talks to.
 
 pub mod bridge;
 mod catalog;
+mod claude;
+mod codex;
 pub mod demo;
+mod direct;
 mod launch;
 mod look;
 mod path;
@@ -19,7 +23,7 @@ mod provider;
 mod session;
 
 pub use catalog::{App, HARNESSES, Harness, Helpers, Kind, Knob, OWN, apps, draws, harness, is_demo, name_of};
-pub use launch::{Launch, Setup, launch, prepare, split};
+pub use launch::{Launch, Setup, launch, split};
 pub use look::{Account, Limit, account, latest, limits, update, version};
 pub use path::{Look, find};
 pub use peer::{Call, Peer};

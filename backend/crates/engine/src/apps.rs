@@ -188,16 +188,6 @@ impl Engine {
         write_private(&self.config.data, private)
     }
 
-    pub(crate) fn tools(&self) -> PathBuf {
-        self.config.data.join("adapters")
-    }
-
-    /// Fetches what a program needs, so that nobody waits for it at the first task.
-    pub(crate) fn prepare(&self, app: &str) {
-        let (app, tools) = (app.to_string(), self.tools());
-        tokio::spawn(async move { harnex_agents::prepare(&app, &tools).await });
-    }
-
     pub(crate) fn setup(&self, app: &str) -> Setup {
         let mut setup: Setup = self.store.setting(&format!("app:{app}")).ok().flatten().unwrap_or_default();
         if let Some(secret) = self.private().env.remove(app) {
@@ -227,7 +217,7 @@ impl Engine {
             setup.env.extend(self.home(app)?);
         }
         setup.options.extend(self.settled(app, options));
-        let mut launch = harnex_agents::launch(app, &setup, self.private().provider.as_ref(), &self.tools()).await?;
+        let mut launch = harnex_agents::launch(app, &setup, self.private().provider.as_ref())?;
         if app == harnex_agents::OWN {
             launch.say_along(harnex_agent::META, self.for_own(&setup));
         }

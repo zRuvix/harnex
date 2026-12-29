@@ -7,6 +7,12 @@ npm test        # every test of the backend
 
 The tests start real programs: the demo agent, which follows a script and is in development builds only, Git, and a browser when one is there. Set `HARNEX_BROWSER` to the browser's program if it is not found by itself.
 
+Harnex speaks the own languages of Claude Code and Codex, and those can change with a new version of them. This tries both as they are on this computer. It uses a little of the plan that is signed in, so it only runs when you ask for it:
+
+```sh
+cd backend && cargo test -p harnex-agents --test real -- --ignored --nocapture
+```
+
 ## The app without building it each time
 
 ```sh

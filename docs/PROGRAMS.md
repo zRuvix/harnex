@@ -6,8 +6,8 @@ Every other agent is a program people already use, under its own name. Harnex st
 
 | Program | Get it | Sign in | One shared provider | Helpers | What was tried |
 | --- | --- | --- | --- | --- | --- |
-| [Claude Code](https://code.claude.com/docs) | `npm install -g @anthropic-ai/claude-code` | `claude auth login` | Yes | Its own | A whole task, with a practice model |
-| [Codex](https://developers.openai.com/codex) | `npm install -g @openai/codex` | `codex login` | Yes | Its own | A whole task, with a practice model |
+| [Claude Code](https://code.claude.com/docs) | `npm install -g @anthropic-ai/claude-code` | `claude auth login` | Yes | Its own | A whole task, with a real account on Windows |
+| [Codex](https://developers.openai.com/codex) | `npm install -g @openai/codex` | `codex login` | Yes | Its own | A whole task, with a real account on Windows |
 | [Antigravity](https://antigravity.google/docs/cli/reference/) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | `agy login` | No | Its own | Not run, built from its docs |
 | [Grok Build](https://docs.x.ai/build/overview) | `curl -fsSL https://x.ai/cli/unified/install.sh \| bash` | `grok login` | Yes | Its own | A whole task, with a practice model |
 | [Cursor](https://cursor.com/cli) | `curl https://cursor.com/install -fsS \| bash` | `cursor-agent login` | No | Its own | Not run, built from its docs |
@@ -28,7 +28,7 @@ Every other agent is a program people already use, under its own name. Harnex st
 | [Kiro](https://kiro.dev/docs/cli) | `curl -fsSL https://cli.kiro.dev/install \| bash` | `kiro-cli login` | No | Its own | Not run, built from its docs |
 | [Junie](https://junie.jetbrains.com/docs) | `curl -fsSL https://junie.jetbrains.com/install.sh \| bash` | `junie` | No | Its own | Not run, built from its docs |
 
-**What was tried** is plain on purpose. "A whole task" means that the real program ran inside Harnex on Linux: it read, asked before a command, changed a file, started a helper where it can, and answered. The model behind it was a small stand-in that follows a script, because no real account was used. "Built from its docs" means that nobody has seen it run in Harnex yet. None of those in the table was tried on Windows or a Mac.
+**What was tried** is plain on purpose. "A whole task" means that the real program ran inside Harnex on Linux: it read, asked before a command, changed a file, started a helper where it can, and answered. The model behind it was a small stand-in that follows a script, because no real account was used. Claude Code and Codex are the exception: Harnex speaks their own languages, and that was tried on Windows with a real account. "Built from its docs" means that nobody has seen it run in Harnex yet. None of the others was tried on Windows, and none on a Mac.
 
 ## Settings
 

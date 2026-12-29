@@ -1,7 +1,9 @@
 //! One running agent: starting it, talking to it, and making sense of what it reports.
 
 use crate::{
-    Error, Launch, Result,
+    Error, Launch, Result, claude, codex,
+    direct::Slot,
+    launch::Speaks,
     peer::{Call, Peer},
     pipes::{self, Started},
 };
@@ -21,12 +23,11 @@ use std::{
 };
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
-    process::{Child, Command},
+    process::Command,
     sync::{mpsc, oneshot},
 };
 
-/// The first start may have to download an adapter.
-const START: Duration = Duration::from_secs(180);
+const START: Duration = Duration::from_secs(90);
 const OPEN: Duration = Duration::from_secs(90);
 
 /// Where the agent finds the tools Harnex gives it.
@@ -155,11 +156,11 @@ pub struct Opened {
 
 pub struct Link {
     peer: Peer,
-    /// Pi's process belongs to its translator instead.
-    child: tokio::sync::Mutex<Option<Child>>,
+    /// The program. A translator puts it in here when it starts it. Pi's belongs to its translator.
+    child: Slot,
     translator: Option<tokio::task::JoinHandle<()>>,
     can: Value,
-    /// The version of the program, or of its adapter.
+    /// The version it gives itself.
     pub version: String,
     ways: Value,
     launch: Launch,
@@ -176,16 +177,24 @@ impl Link {
         let quiet = Arc::new(AtomicBool::new(false));
         let main = Arc::<Mutex<String>>::default();
         let ear = listen(incoming, quiet.clone(), main.clone(), launch.tells_helpers);
-        let (peer, child, translator) = if launch.pi {
+        let slot = Slot::default();
+        let (peer, translator) = if launch.speaks != Speaks::Common {
             let (ours, theirs) = tokio::io::duplex(1 << 20);
             let (input, output) = tokio::io::split(ours);
             let peer = Peer::new(input, output, ear);
-            (peer.clone(), None, Some(tokio::spawn(crate::pi::translate(launch.clone(), theirs, peer.last_words.clone()))))
+            let (launch, words) = (launch.clone(), peer.last_words.clone());
+            let translator = match launch.speaks {
+                Speaks::Claude => tokio::spawn(claude::translate(launch, theirs, slot.clone(), words)),
+                Speaks::Codex => tokio::spawn(codex::translate(launch, cwd.into(), theirs, slot.clone(), words)),
+                _ => tokio::spawn(crate::pi::translate(launch, theirs, words)),
+            };
+            (peer, Some(translator))
         } else {
             let Started { child, input, output, errors } = spawn(launch, cwd).await?;
             let peer = Peer::new(output, input, ear);
             tokio::spawn(remember(errors, peer.last_words.clone()));
-            (peer, Some(child), None)
+            *slot.lock().await = Some(child);
+            (peer, None)
         };
         let hello = json!({
             "protocolVersion": 1,
@@ -198,7 +207,7 @@ impl Link {
         }
         let who = &can["agentInfo"];
         let version = who["version"].as_str().unwrap_or_default().to_string();
-        Ok(Self { peer, child: child.into(), translator, can: can["agentCapabilities"].clone(), version, ways: can["authMethods"].clone(), launch: launch.clone(), main, quiet, newer: Mutex::default() })
+        Ok(Self { peer, child: slot, translator, can: can["agentCapabilities"].clone(), version, ways: can["authMethods"].clone(), launch: launch.clone(), main, quiet, newer: Mutex::default() })
     }
 
     pub fn is_gone(&self) -> bool {
@@ -357,11 +366,17 @@ impl Link {
         if let Some(translator) = &self.translator {
             translator.abort();
         }
-        let mut child = self.child.lock().await;
-        let Some(child) = child.as_mut() else { return };
+        end(&self.child).await;
+    }
+}
+
+/// Ends a program with everything it started.
+pub(crate) async fn end(slot: &Slot) {
+    let child = slot.lock().await.take();
+    if let Some(mut child) = child {
         #[cfg(unix)]
         if let Some(id) = child.id() {
-            // The whole group, or an adapter's own children would live on.
+            // The whole group, or what it started itself would live on.
             let _ = Command::new("kill").args(["-TERM", "--", &format!("-{id}")]).stderr(Stdio::null()).status().await;
             if tokio::time::timeout(Duration::from_secs(2), child.wait()).await.is_ok() {
                 return;

@@ -14,7 +14,7 @@
 
 ## Agents
 
-Harnex itself does not talk to models. It starts agent programs, those people already have and [one of its own](#harnex-agent), and speaks the [Agent Client Protocol](https://agentclientprotocol.com) with them: JSON, line by line, over their input and output. Most of them speak it themselves. Claude Code and Codex get it from an adapter that is started with `npx`, in a fixed version, and Pi from a small extension in `agents/src/pi.js`.
+Harnex itself does not talk to models. It starts agent programs, those people already have and [one of its own](#harnex-agent), and speaks the [Agent Client Protocol](https://agentclientprotocol.com) with them: JSON, line by line, over their input and output. Most of them speak it themselves. Claude Code, Codex and Pi have languages of their own. Harnex starts the very program that is installed, with nothing in between, and translates inside: `agents/src/claude.rs` speaks the JSON stream of `claude`, `codex.rs` that of `codex app-server`, and `pi.rs` that of Pi, with a small extension in `pi.js`. What the three have in common is in `direct.rs`. Rules and the key to the tools go over their input, never in the words of the command.
 
 `backend/crates/agents/src/catalog.rs` lists the programs Harnex knows, with how each is started, signed in, given a key and set. Another one that speaks the protocol is one more entry there. [PROGRAMS.md](PROGRAMS.md) says what was tried.
 

@@ -1,7 +1,7 @@
 //! Pi's own language, translated. Pi reads commands and writes events, one JSON object to a line.
 //! To the rest of Harnex it looks like every other agent.
 
-use crate::{Launch, peer::LastWords, pipes::Started, session::{remember, spawn}};
+use crate::{Launch, direct::{capital, new_id}, peer::LastWords, pipes::Started, session::{remember, spawn}};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -201,20 +201,6 @@ async fn options(pi: &mut Pi) -> Vec<Value> {
     all
 }
 
-fn capital(word: &str) -> String {
-    let mut letters = word.chars();
-    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
-}
-
-fn new_id() -> String {
-    // Pi wants the shape of a UUID. The time and a counter make it one of a kind.
-    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos());
-    let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let hex = format!("{:032x}", now ^ (u128::from(std::process::id()) << 96) ^ (u128::from(count) << 80));
-    format!("{}-{}-4{}-a{}-{}", &hex[..8], &hex[8..12], &hex[13..16], &hex[17..20], &hex[20..])
-}
-
 fn prompt(blocks: &Value) -> Value {
     let blocks = blocks.as_array().map(Vec::as_slice).unwrap_or_default();
     let text: Vec<&str> = blocks.iter().filter_map(|block| block["text"].as_str()).collect();
@@ -356,13 +342,6 @@ fn tool(id: &str, name: &str, kind: &str, args: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_new_conversation_has_a_name_of_its_own() {
-        let (a, b) = (new_id(), new_id());
-        assert_ne!(a, b);
-        assert_eq!((a.len(), a.split('-').map(str::len).collect::<Vec<_>>()), (36, vec![8, 4, 4, 4, 12]));
-    }
 
     #[test]
     fn a_tool_says_what_it_is_about() {

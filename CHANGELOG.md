@@ -1,5 +1,9 @@
 # What is new
 
+## Next
+
+- **Claude Code and Codex run directly:** Harnex starts the program you installed and talks to it itself. Until now a small adapter from npm stood between them. That is gone, and with it the download at the first start and the need for Node.js. Chats, models and settings you have go on as they were, and more arguments you set under **How it is started** now reach the program itself.
+
 ## 0.2.7
 
 - **Plans of Claude Code:** Harnex now asks Claude Code for its limits as numbers and no longer reads them out of its sentences. It is several times faster, knows when each window starts again to the minute, shows models that Max measures on their own, and says whether it is Max 5x or 20x. When you sign in as somebody else or change your plan, it notices with the next look. One slow program no longer leaves all the others at "Looking…".
