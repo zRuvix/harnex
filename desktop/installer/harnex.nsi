@@ -235,6 +235,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_CUSTOMFUNCTION_UNGUIINIT un.Look
 AutoCloseWindow true
 
+Page custom PageTerms PageTermsLeave
 Page custom PageStart PageStartLeave
 ; Never shown. What makes the shortcut needs it.
 !define MUI_PAGE_CUSTOMFUNCTION_PRE Skip

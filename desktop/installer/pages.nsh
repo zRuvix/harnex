@@ -7,16 +7,77 @@ Var StartBox
 Var PlaceText
 Var InstallWord
 Var Quiet
+Var ShowTerms
+Var Agrees
+Var AgreeBox
+Var AgreeFirst
 
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+
+; Comes before the first page, but is only there when somebody asks for it. The same is in TERMS.md.
+Function PageTerms
+  ${IfThen} $ShowTerms <> 1 ${|} Abort ${|}
+  StrCpy $ShowTerms 0
+  !insertmacro Blank ""
+  !insertmacro Words ${LEFT} 108 700 54 $HeadFont ${INK} "$(terms)"
+  !insertmacro Words ${LEFT} 176 760 42 $TextFont ${SOFT} "$(termsFree)"
+  !insertmacro Words ${LEFT} 224 760 42 $TextFont ${SOFT} "$(termsAgents)"
+  !insertmacro Words ${LEFT} 272 760 42 $TextFont ${SOFT} "$(termsOthers)"
+  !insertmacro Words ${LEFT} 320 760 42 $TextFont ${SOFT} "$(termsHere)"
+  !insertmacro Words ${LEFT} 368 760 42 $TextFont ${SOFT} "$(termsYou)"
+  !insertmacro MainKey "" 428 "$(back)"
+  nsDialogs::Show
+FunctionEnd
+Function PageTermsLeave
+  ${NSD_KillTimer} Hover
+FunctionEnd
+Function ReadTerms
+  Pop $Made
+  ${NSD_KillTimer} Hover
+  StrCpy $ShowTerms 1
+  SendMessage $HWNDPARENT ${NEXT_PAGE} -1 0
+FunctionEnd
 
 ; 1. Everything there is to decide, on one page
 Function PageStart
   ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
-  ; Whoever has Harnex already finds the choices as they are.
+  ; Who comes back from the terms finds what they chose.
+  ${If} $InstallWord == ""
+    Call FindChoices
+  ${EndIf}
+
+  !insertmacro Page "" start
+  !insertmacro Words ${LEFT} 112 370 100 $HeadFont ${SOFT} "$(claimSoft)"
+  !insertmacro Words ${LEFT} 212 370 100 $HeadFont ${INK} "$(claim)"
+  !insertmacro Choice "" 336 "$(wantsDesktop)" $DesktopBox TurnDesktop
+  !insertmacro Choice "" 364 "$(wantsStart)" $StartBox TurnStart
+  ; Its words are short, so that there is room for the ones that open the terms.
+  !insertmacro Picture "" off ${LEFT} 392 20 20
+  StrCpy $AgreeBox $Made
+  ${NSD_OnClick} $Made TurnAgree
+  !insertmacro Press 78 392 250 20 $TextFont ${INK} "$(agree)" TurnAgree
+  !insertmacro Press 340 393 56 18 $SmallFont ${INK} "$(read)" ReadTerms
+  !insertmacro ShowChoice $DesktopBox $WantsDesktop
+  !insertmacro ShowChoice $StartBox $WantsStart
+  !insertmacro ShowChoice $AgreeBox $Agrees
+  !insertmacro MainKey "" 428 "$InstallWord"
+  !insertmacro At ${LEFT} 490 284 18
+  nsDialogs::CreateControl STATIC ${DEFAULT_STYLES}|${SS_KEEP_AMPERSAND}|${SS_SHORT_PATH} 0 $X $Y $W $H "$INSTDIR"
+  Pop $PlaceText
+  SendMessage $PlaceText ${WM_SETFONT} $SmallFont 1
+  SetCtlColors $PlaceText ${SOFT} ${BLACK}
+  !insertmacro Press 340 490 56 18 $SmallFont ${INK} "$(change)" ChangePlace
+  !insertmacro Words ${LEFT} 512 344 18 $SmallFont ${ACCENT_OVER} "$(agreeFirst)"
+  StrCpy $AgreeFirst $Made
+  ShowWindow $AgreeFirst ${SW_HIDE}
+  nsDialogs::Show
+FunctionEnd
+; Whoever has Harnex already finds the choices as they are.
+Function FindChoices
   StrCpy $InstallWord "$(install)"
   StrCpy $WantsDesktop 1
   StrCpy $WantsStart 0
+  StrCpy $Agrees 0
   ReadRegStr $ExistingVersion SHCTX "${UNINSTKEY}" "DisplayVersion"
   ${If} $ExistingVersion != ""
     StrCpy $InstallWord "$(update)"
@@ -31,22 +92,6 @@ Function PageStart
       StrCpy $WantsStart 1
     ${EndIf}
   ${EndIf}
-
-  !insertmacro Page "" start
-  !insertmacro Words ${LEFT} 126 370 100 $HeadFont ${SOFT} "$(claimSoft)"
-  !insertmacro Words ${LEFT} 226 370 100 $HeadFont ${INK} "$(claim)"
-  !insertmacro Choice "" 356 "$(wantsDesktop)" $DesktopBox TurnDesktop
-  !insertmacro Choice "" 386 "$(wantsStart)" $StartBox TurnStart
-  !insertmacro ShowChoice $DesktopBox $WantsDesktop
-  !insertmacro ShowChoice $StartBox $WantsStart
-  !insertmacro MainKey "" 428 "$InstallWord"
-  !insertmacro At ${LEFT} 490 284 18
-  nsDialogs::CreateControl STATIC ${DEFAULT_STYLES}|${SS_KEEP_AMPERSAND}|${SS_SHORT_PATH} 0 $X $Y $W $H "$INSTDIR"
-  Pop $PlaceText
-  SendMessage $PlaceText ${WM_SETFONT} $SmallFont 1
-  SetCtlColors $PlaceText ${SOFT} ${BLACK}
-  !insertmacro Press 340 490 56 18 $SmallFont ${INK} "$(change)" ChangePlace
-  nsDialogs::Show
 FunctionEnd
 
 Function TurnDesktop
@@ -58,6 +103,12 @@ Function TurnStart
   Pop $Made
   IntOp $WantsStart 1 - $WantsStart
   !insertmacro ShowChoice $StartBox $WantsStart
+FunctionEnd
+Function TurnAgree
+  Pop $Made
+  IntOp $Agrees 1 - $Agrees
+  !insertmacro ShowChoice $AgreeBox $Agrees
+  ShowWindow $AgreeFirst ${SW_HIDE}
 FunctionEnd
 
 Function ChangePlace
@@ -94,6 +145,11 @@ Function ChangePlace
 FunctionEnd
 
 Function PageStartLeave
+  ; Nothing is installed before somebody agrees.
+  ${If} $Agrees <> 1
+    ShowWindow $AgreeFirst ${SW_SHOW}
+    Abort
+  ${EndIf}
   ${NSD_KillTimer} Hover
   ; One that came as an .msi has to go first, or there would be two.
   Call FindWixInstall

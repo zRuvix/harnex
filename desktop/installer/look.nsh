@@ -94,10 +94,15 @@ Var BoxOff
 !macroend
 
 !macro Page UN picture
+  !insertmacro Blank "${UN}"
+  !insertmacro Picture "${UN}" ${picture} 420 0 500 540
+!macroend
+
+; A page with nothing on it but the name
+!macro Blank UN
   nsDialogs::Create 1018
   Pop $Dialog
   SetCtlColors $Dialog ${INK} ${BLACK}
-  !insertmacro Picture "${UN}" ${picture} 420 0 500 540
   !insertmacro Picture "${UN}" logo ${LEFT} 44 40 40
   !insertmacro Words 100 53 200 28 $KeyFont ${INK} "${PRODUCTNAME}"
 !macroend
@@ -290,6 +295,15 @@ Function ${UN}Look
       StrCpy $0 1000
     ${EndIf}
   ${Loop}
+
+  ; Windows can be told to bring the pointer to the key that Enter presses. So that one waits behind the
+  ; middle of the orange key, which is in the same place on every page, and does not draw over it.
+  GetDlgItem $1 $HWNDPARENT 1
+  System::Call 'user32::GetWindowLongW(p r1, i -16) i .r2'
+  IntOp $2 $2 | 0x04000000
+  System::Call 'user32::SetWindowLongW(p r1, i -16, i r2)'
+  !insertmacro At 220 452 1 1
+  System::Call 'user32::SetWindowPos(p r1, p 1, i $X, i $Y, i 1, i 1, i 0x10)'
 
   !insertmacro At 0 0 ${WINDOW_W} ${WINDOW_H}
   GetDlgItem $1 $HWNDPARENT 1018
