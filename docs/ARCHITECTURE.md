@@ -112,6 +112,14 @@ Every change is written to SQLite and sent out under one lock, with a number tha
 
 The canvas has a still layer for dots and wires, and one for what moves. While nothing moves, nothing is drawn. Animations only move or fade things, so the browser can run them without the rest of the app. Pages other than the chat are loaded when they are wanted, and the canvas is only there once somebody looked at it.
 
+## The native app
+
+`native/` is the app once more, drawn by [Rune](https://github.com/anomalyco/rune) instead of a web page. It is meant to take the place of `frontend/` and `desktop/`, and does so once every page is there. So far it has Chat, a new chat, Changes and Tasks.
+
+The engine runs in the same program. What the person does is a call in `link.rs`, and what happens comes back as events into `state.rs`. Everything in `view/` only draws that state. The server still runs, because the agents find their tools at it. The lines of a change are drawn only while they are in sight.
+
+It is a workspace of its own, so the backend can be built and tested without it. Rune is not released yet and stays at one commit.
+
 ## Opening and resting
 
 In the desktop window the server starts beside the window and not before it, and looks for programs while the window is still being made. It reads every folder of the path once instead of asking for each program in each folder. It takes the same port as last time, because to a browser another port is another site, and it would read and prepare the whole app again.

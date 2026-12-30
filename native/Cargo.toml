@@ -1,0 +1,42 @@
+[package]
+name = "harnex-native"
+version = "0.2.7"
+edition = "2024"
+rust-version = "1.99"
+description = "Harnex as a native program, without a web page"
+license = "MIT"
+publish = false
+
+# A workspace of its own: the backend can be built and tested without a window system.
+[workspace]
+
+[[bin]]
+name = "harnex-native"
+path = "src/main.rs"
+
+[dependencies]
+harnex-agents = { path = "../backend/crates/agents" }
+harnex-core = { path = "../backend/crates/core" }
+harnex-engine = { path = "../backend/crates/engine" }
+harnex-work = { path = "../backend/crates/work" }
+harnex-server = { path = "../backend/crates/server" }
+# Not released yet and still changing, so it stays at one state of it.
+rune = { git = "https://github.com/anomalyco/rune", rev = "0fd8df2c22868b647138cae634ff9f9911ac6344" }
+anyhow = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[features]
+# Keeps the sample scenes, and what draws them without a window, in a release build to measure it.
+sample = ["rune/tooling"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev.package."*"]
+opt-level = 1
+
+[profile.release]
+lto = "thin"
+strip = true

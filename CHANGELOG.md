@@ -7,6 +7,17 @@
 - **Import old chats:** Harnex finds the chats you had with Claude Code and Codex in a project, also those from their own apps, and asks whether to import them. Each one goes on where you stopped.
 - **Less to read:** what a setting does stands behind a small sign beside its name. Press it to see it.
 - **Installer for Windows:** the pointer no longer jumps to the top left corner when Windows is set to bring it to the default button. It shows the terms, and installs once you agree to them.
+- **A native app, first part:** Harnex is being built once more in Rust with [Rune](https://github.com/anomalyco/rune), without a web page. It looks the same, has no outlines and moves with springs. Chat, a new chat, Changes and Tasks are there. The other pages follow, and until then the installers still have the app you know. It is in `native/`.
+
+  Both with a sample chat at 1180 x 780, the middle of five runs on a Linux server without a graphics card:
+
+  | | Web page in Chromium | Native |
+  |---|---|---|
+  | Memory | 447 MB | 209 MB |
+  | Memory without drawing | | 44 MB |
+  | Until the first picture | 540 ms | 590 ms, with writing it to a file |
+
+  Without a graphics card the processor draws, and that takes most of the native memory. The engine is in neither of them. Windows and a real window are not measured yet. `native/bench.py` measures it again.
 
 ## 0.2.7
 

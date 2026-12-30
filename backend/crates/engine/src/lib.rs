@@ -27,7 +27,7 @@ pub use discord::{Here, Shows};
 /// HarneX Agent, as the program that Harnex starts again for it.
 pub use harnex_agent::run as own_agent;
 pub use apps::{Checked, Seen, Shown};
-pub use person::{Decision, NewAgent, NewFile, NewProject, NewTask};
+pub use person::{Decision, NewAgent, NewFile, NewProject, NewTask, ShownChange};
 pub use look::NewLook;
 pub use old::Bring;
 pub use room::Room;

@@ -24,6 +24,21 @@ Harnex then shows an address with a key. Open `http://localhost:5173/api/?key=<t
 
 Without a backend, the same page shows the sample. `npm --prefix frontend run sample` packs that into one HTML file.
 
+## The native app
+
+It needs Rust 1.99 or newer.
+
+```sh
+cd native
+cargo run
+cargo build && HARNEX_DEMO_AGENT=$PWD/target/debug/harnex-native cargo test -- --include-ignored
+cargo run -- --snap chat.png --scene chat --settle
+```
+
+`--include-ignored` also tests the whole way with the demo agent. `--snap` draws a sample into a file without a window; the samples are in `src/sample.rs`. `bench.py` measures it beside the web page and says how at its top.
+
+The icons come from the frontend: `node --experimental-strip-types scripts/native-icons.mjs` in `frontend/` writes them anew.
+
 ## Another agent
 
 1. Add it to `HARNESSES` in `backend/crates/agents/src/catalog.rs`: its program, how it is started, and how people get it.
