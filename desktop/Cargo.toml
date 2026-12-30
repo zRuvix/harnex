@@ -1,6 +1,6 @@
 [package]
 name = "harnex-desktop"
-version = "0.2.7"
+version = "0.2.8"
 edition = "2024"
 rust-version = "1.92"
 description = "Harnex in a window of its own"
