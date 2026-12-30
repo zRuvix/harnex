@@ -1,6 +1,6 @@
 [package]
 name = "harnex"
-version = "0.2.8"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Harnex: agents that work together on your projects, in a window that draws itself"

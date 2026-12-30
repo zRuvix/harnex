@@ -1,6 +1,8 @@
 # What is new
 
-## Next
+## 0.3.0
+
+For Windows and Linux. On macOS 0.2.8 is still the newest, until this one is built there.
 
 - **A program and no web page:** the whole app is now Rust, drawn by [Rune](https://github.com/anomalyco/rune) on your graphics card. It looks the same and has every page it had. It no longer needs a web view, on any system, and closing the window gives back all of its memory while your agents go on beside the clock.
 - **Everything moves:** pages come from the side of their tab, and the color of what is chosen travels to the next one. The list, the details and the terminals slide in and out, folders and steps unfold, and menus have a way out as well. All of it goes with springs, so it turns around when you press again halfway. **Motion** in the settings, or less motion in your system, turns it off.
