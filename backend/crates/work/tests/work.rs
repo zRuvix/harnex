@@ -433,3 +433,54 @@ async fn what_is_written_right_away_counts() {
         assert!(work.collect("ann").await.unwrap().is_none());
     }
 }
+
+#[tokio::test]
+async fn one_can_work_right_in_the_folder() {
+    let (_folder, work, project) = start().await;
+    // The person's own git, with something in it that nobody has committed.
+    fs::create_dir(project.join(".git")).unwrap();
+    fs::write(project.join("mine.txt"), "the person's\n").unwrap();
+    work.let_in("a", true);
+    assert_eq!(work.prepare("a").await.unwrap(), project);
+    assert!(work.collect("a").await.unwrap().is_none(), "it has not begun");
+    work.begin("a").await.unwrap();
+    assert!(work.collect("a").await.unwrap().is_none());
+
+    fs::write(project.join("a.txt"), TEXT.replace("two", "2")).unwrap();
+    fs::write(project.join("new.txt"), "new\n").unwrap();
+    fs::remove_file(project.join("old.txt")).unwrap();
+    let (base, head) = work.collect("a").await.unwrap().unwrap();
+    let wrote = work.wrote(&base, &head).await.unwrap();
+    assert_eq!(wrote.iter().map(|file| (file.path.as_str(), file.before.is_some(), file.after.is_some())).collect::<Vec<_>>(), [("a.txt", true, true), ("new.txt", false, true), ("old.txt", true, false)]);
+    assert_eq!(work.kept_parts(&wrote).await.unwrap().len(), 3);
+    assert!(work.files_of("a").await.unwrap().iter().any(|(path, _)| path == "new.txt"));
+
+    // What the person does afterwards stays when it is undone.
+    fs::write(project.join("a.txt"), TEXT.replace("two", "2").replace("eleven", "11")).unwrap();
+    work.put_back(&wrote, false).await.unwrap();
+    assert_eq!(read(project.join("a.txt")), TEXT.replace("eleven", "11"));
+    assert!(!project.join("new.txt").exists() && project.join("old.txt").exists());
+
+    // Whatever empties or removes a copy leaves the real folder alone.
+    work.throw_away("a").await.unwrap();
+    work.keep("a", &base, &base, &HashSet::new()).await.unwrap();
+    work.forget("a").await.unwrap();
+    for file in ["a.txt", "old.txt", "mine.txt", ".env", "node_modules/left", ".git"] {
+        assert!(project.join(file).exists(), "{file} is still there");
+    }
+    assert_ne!(work.prepare("a").await.unwrap(), project, "it is in a copy again");
+}
+
+#[tokio::test]
+async fn going_into_the_folder_and_back_leaves_its_copy_right() {
+    let (_folder, work, project) = start().await;
+    let copy = work.prepare("a").await.unwrap();
+    work.let_in("a", true);
+    work.begin("a").await.unwrap();
+    fs::write(project.join("a.txt"), "other\n").unwrap();
+    assert!(work.collect("a").await.unwrap().is_some());
+    work.let_in("a", false);
+    assert_eq!(work.prepare("a").await.unwrap(), copy);
+    assert_eq!(read(copy.join("a.txt")), "other\n");
+    assert!(work.collect("a").await.unwrap().is_none(), "nothing in it is its own work");
+}

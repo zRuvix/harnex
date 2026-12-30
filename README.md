@@ -69,6 +69,8 @@ It looks things up with DuckDuckGo, so searching needs no key. [How it works](do
 - **Changes:** what each agent changed. Keep it, undo parts of it, or send it back with notes on single lines. What you kept can be undone later. Then commit it, push it and open the pull request, and let an agent fix a failed check.
 - **Race:** give the same task to up to four agents or models at once. See what each of them made side by side, and keep the best.
 - **Second look:** let another program or model read a change before you keep it. What it finds goes back to the one who wrote it with one press.
+- **In a copy or in your folder:** an agent works in a copy, or right in the folder of your project when you say so. Either way you can undo what it changed.
+- **Old chats:** import those you had with Claude Code and Codex in the same folder, and go on where you stopped.
 - **Servers:** add a VPS over SSH, and agents build, test and run things there. Files are still changed in a copy here, and wait for you as always.
 - **Tasks:** what should still be done, for anybody or for one of them.
 - **Terminal:** your own, under every page, with Ctrl and `` ` ``. In the project or in the copy an agent works in. What runs in it goes on when you put it away.
@@ -112,4 +114,4 @@ Harnex/
 
 ## Contributing and license
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Harnex is released under the [MIT license](LICENSE). The names and logos of the agent programs belong to their makers.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Harnex is released under the [MIT license](LICENSE). What that means when you use it is in the [terms](TERMS.md). The names and logos of the agent programs belong to their makers.

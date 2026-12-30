@@ -14,6 +14,8 @@ use std::{
 use tokio::sync::{oneshot, watch};
 
 const TALK_SHOWN: u32 = 300;
+/// With many chats it is more, so that each of them has something to show.
+const TALK_EACH: u32 = 60;
 const LOG_SHOWN: usize = 200;
 
 pub(crate) struct State {
@@ -87,6 +89,7 @@ impl Room {
                 }
         }
         let state = State { agents: store.agents(&id)?, tasks: store.tasks(&id)?, canvas: store.canvas(&id)?, logs: store.logs(&id)?, files: store.files(&id)?, project, moods: BTreeMap::new(), asks: HashMap::new(), runners: HashMap::new(), turns: HashMap::new(), helpers: vec![], models: HashMap::new(), words: BTreeMap::new(), plans: BTreeMap::new(), waiting: vec![], calls: vec![], checked: HashMap::new(), looks: HashMap::new() };
+        state.agents.iter().filter(|agent| agent.here).for_each(|agent| work.let_in(&agent.id, true));
         Ok(Arc::new(Self { id, work, engine: engine.clone(), state: Mutex::new(state), stirred: watch::Sender::new(0) }))
     }
 
@@ -113,7 +116,7 @@ impl Room {
     pub fn snapshot(&self) -> Result<Snapshot> {
         let state = self.state();
         let store = &self.engine.store;
-        Ok(Snapshot { seq: self.engine.seq(), project: state.project.clone(), agents: state.agents.clone(), tasks: state.tasks.clone(), talk: store.talk(&self.id, TALK_SHOWN)?, files: state.files.clone(), canvas: state.canvas.clone(), moods: state.moods.clone(), logs: state.logs.clone(), turns: state.turns.iter().filter_map(|(id, turn)| Some((id.clone(), turn.task?))).collect(), facts: store.facts(&self.id)?, helpers: state.helpers.clone(), words: state.words.clone(), plans: state.plans.clone() })
+        Ok(Snapshot { seq: self.engine.seq(), project: state.project.clone(), agents: state.agents.clone(), tasks: state.tasks.clone(), talk: store.talk(&self.id, TALK_SHOWN.max(TALK_EACH * state.agents.len() as u32))?, files: state.files.clone(), canvas: state.canvas.clone(), moods: state.moods.clone(), logs: state.logs.clone(), turns: state.turns.iter().filter_map(|(id, turn)| Some((id.clone(), turn.task?))).collect(), facts: store.facts(&self.id)?, helpers: state.helpers.clone(), words: state.words.clone(), plans: state.plans.clone() })
     }
 
     // Agents ------------------------------------------------------------------------

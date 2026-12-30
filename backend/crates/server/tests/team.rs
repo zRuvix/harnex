@@ -869,3 +869,30 @@ async fn an_agent_works_on_a_real_server() {
     assert_eq!(&hello, b"SSH-");
     desk.running.end().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_that_works_right_in_the_folder_needs_nobody_to_let_it_in() {
+    let desk = Desk::open().await;
+    let real = desk.folder.path().join("shop/a.txt");
+    let di = json!({ "id": "di", "name": "Di", "app": "demo", "here": true, "may": { "read": true, "write": true, "run": false, "web": true, "give": false } });
+    assert_eq!(desk.here("POST", "/agents", di).await["here"], true);
+    desk.here("POST", "/tasks", json!({ "title": "write a.txt: 1", "owner": "di" })).await;
+    desk.until("it is done", |all| task(all, "write")["done"] == 1.0).await;
+    assert_eq!(std::fs::read_to_string(&real).unwrap().trim(), "1", "it is there at once");
+    let changes = desk.here("GET", "/changes", json!({})).await;
+    assert_eq!((changes[0]["state"].as_str(), changes[0]["by"].as_str(), changes[0]["wrote"][0]["path"].as_str()), (Some("kept"), Some("di"), Some("a.txt")), "{changes}");
+    assert_eq!(desk.here("POST", &format!("/changes/{}", changes[0]["id"]), json!({ "do": "undo" })).await["written"], json!(["a.txt"]));
+    assert_eq!(std::fs::read_to_string(&real).unwrap(), "one\ntwo\nthree\n");
+
+    // From the next piece of work on it has a copy.
+    assert_eq!(desk.here("PATCH", "/agents/di", json!({ "here": false })).await["name"], "Di");
+    desk.here("POST", "/tasks", json!({ "title": "write a.txt: 2", "owner": "di" })).await;
+    desk.until("it is done", |all| task(all, "write a.txt: 2")["done"] == 1.0).await;
+    assert_eq!(std::fs::read_to_string(&real).unwrap(), "one\ntwo\nthree\n", "somebody looks at it first");
+    let no = desk.here("PATCH", "/agents/di", json!({ "here": true })).await;
+    assert!(no["error"].as_str().unwrap().contains("Look over"), "{no}");
+    // In a race everybody has a copy, whatever is set.
+    let race = desk.here("POST", "/agents", json!({ "id": "ed", "name": "Ed", "app": "demo", "here": true, "race": "r" })).await;
+    assert!(race["here"].is_null(), "{race}");
+    assert!(desk.here("GET", "/old", json!({})).await.is_array());
+}

@@ -27,6 +27,8 @@ pub struct NewAgent {
     /// The app chooses it, so that wires can lead to it at once.
     pub id: String,
     pub name: String,
+    /// What the chat was called before it came in here. A new one is called what it begins with.
+    pub title: Option<String>,
     pub app: String,
     #[serde(default)]
     pub icon: String,
@@ -40,6 +42,8 @@ pub struct NewAgent {
     pub options: BTreeMap<String, String>,
     pub server: Option<String>,
     pub race: Option<String>,
+    /// Right in the person's folder. Without a word it is as the person set it for new ones.
+    pub here: Option<bool>,
 }
 
 impl NewAgent {
@@ -48,7 +52,9 @@ impl NewAgent {
         let id: String = self.id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(60).collect();
         let id = id.trim_start_matches('-');
         let options = engine.settled(&self.app, &self.options);
-        Agent { id: if id.is_empty() || id == YOU { format!("a{}", crate::new_key(5)) } else { id.into() }, runs_on: engine.name_of(&self.app), name: self.name, title: None, icon: if self.icon.is_empty() { harnex_agents::harness(&self.app).map_or("cpu", |app| app.icon).into() } else { self.icon }, app: self.app, color: self.color, may: self.may, held: false, rules: self.rules, most: self.most, options, server: self.server.filter(|id| engine.server(id).is_ok()), race: self.race.filter(|race| race.len() <= 60), session: None }
+        // Several that try the same would undo each other's work in one folder.
+        let here = self.race.is_none() && self.here.unwrap_or_else(|| engine.in_folder());
+        Agent { id: if id.is_empty() || id == YOU { format!("a{}", crate::new_key(5)) } else { id.into() }, runs_on: engine.name_of(&self.app), name: self.name, title: None, icon: if self.icon.is_empty() { harnex_agents::harness(&self.app).map_or("cpu", |app| app.icon).into() } else { self.icon }, app: self.app, color: self.color, may: self.may, held: false, rules: self.rules, most: self.most, options, server: self.server.filter(|id| engine.server(id).is_ok()), race: self.race.filter(|race| race.len() <= 60), here, session: None }
     }
 }
 
@@ -138,6 +144,7 @@ impl Room {
             return no("There is one with this name for itself already");
         }
         self.engine.store.save_agent(&self.id, &agent)?;
+        self.work.let_in(&agent.id, agent.here);
         state.agents.push(agent.clone());
         self.emit(Change::Agent(agent.clone()));
         self.emit(Change::Mood { id: agent.id.clone(), mood: Mood::Idle });
@@ -148,7 +155,7 @@ impl Room {
     pub fn edit_agent(&self, id: &str, edit: &serde_json::Value) -> Result<Agent> {
         let before = self.agent(id)?;
         let mut whole = serde_json::to_value(&before).map_err(harnex_store::Error::from)?;
-        for key in ["name", "title", "color", "icon", "may", "rules", "most", "held", "server", "race", "app"] {
+        for key in ["name", "title", "color", "icon", "may", "rules", "most", "held", "server", "race", "app", "here"] {
             if let Some(value) = edit.get(key) {
                 whole[key] = value.clone();
             }
@@ -179,6 +186,10 @@ impl Room {
         if new.name.trim().is_empty() {
             return no("It needs a name");
         }
+        if new.here != before.here {
+            self.may_move(&new)?;
+            self.work.let_in(id, new.here);
+        }
         let agent = self.change_agent(id, |agent| *agent = Agent { session: agent.session.clone().filter(|_| !moves), ..new })?;
         // Taking a right away takes back what was once allowed for good, or it would mean nothing.
         if before.may != agent.may {
@@ -195,12 +206,27 @@ impl Room {
             self.mood(id, Mood::Idle);
         }
         // Its instructions and its mode were set when it started, so it starts again with the new ones.
-        if (&before.rules, &before.name, before.may, &before.app, &before.options, &before.server) != (&agent.rules, &agent.name, agent.may, &agent.app, &agent.options, &agent.server)
+        if (&before.rules, &before.name, before.may, &before.app, &before.options, &before.server, before.here) != (&agent.rules, &agent.name, agent.may, &agent.app, &agent.options, &agent.server, agent.here)
             && let Some(runner) = self.state().runners.get(id) {
                 runner.refresh();
             }
         self.stir();
         Ok(agent)
+    }
+
+    /// Whether it can go from its copy into the person's folder now, or back.
+    fn may_move(&self, agent: &Agent) -> Result<()> {
+        if agent.here && agent.race.is_some() {
+            return no("Others try the same. Each of them needs a copy of its own");
+        }
+        let busy = { let state = self.state(); state.turns.contains_key(&agent.id) || matches!(state.moods.get(&agent.id), Some(Mood::Work | Mood::Talk | Mood::Waking | Mood::Ask)) };
+        if busy {
+            return no(format!("{} is at work. Wait until it is done, or stop it", agent.name));
+        }
+        if agent.here && self.engine.store.changes(&self.id)?.iter().any(|change| change.by == agent.id && matches!(change.state, ChangeState::Open | ChangeState::Back)) {
+            return no(format!("Look over what {} changed first. It is still in its copy", agent.name));
+        }
+        Ok(())
     }
 
     /// Ends what it runs on a server.
@@ -233,6 +259,9 @@ impl Room {
     /// Gives one agent what another one has changed so far, on top of what it has itself.
     pub async fn bring(&self, from: &str, to: &str) -> Result<Vec<String>> {
         let (giver, taker) = (self.agent(from)?, self.agent(to)?);
+        if taker.here {
+            return no(format!("{} works right in your folder. Keep what {} changed, and it is there too", taker.name, giver.name));
+        }
         self.work.prepare(to).await?;
         let files = self.work.bring(from, to).await?;
         if files.is_empty() {
@@ -507,6 +536,11 @@ impl Engine {
     /// Whether what agents change goes into the folder without the person looking first.
     pub fn keeps_all(&self) -> bool {
         self.store.setting::<bool>("keepAll").ok().flatten().unwrap_or(false)
+    }
+
+    /// Whether new agents work right in the person's folder.
+    pub fn in_folder(&self) -> bool {
+        self.store.setting::<bool>("inFolder").ok().flatten().unwrap_or(false)
     }
 
     pub(crate) fn stop_at_limit(&self) -> bool {

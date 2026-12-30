@@ -3,6 +3,10 @@
 ## Next
 
 - **Claude Code and Codex run directly:** Harnex starts the program you installed and talks to it itself. Until now a small adapter from npm stood between them. That is gone, and with it the download at the first start and the need for Node.js. Chats, models and settings you have go on as they were, and more arguments you set under **How it is started** now reach the program itself.
+- **Right in your folder:** an agent can work in the folder of your project itself, like Claude Code and Codex do on their own. Choose it below a new chat, or for a chat you have under **Where it works**. What it changes is there at once, is listed under Changes and can be undone. Otherwise each agent has a copy, as before.
+- **Import old chats:** Harnex finds the chats you had with Claude Code and Codex in a project, also those from their own apps, and asks whether to import them. Each one goes on where you stopped.
+- **Less to read:** what a setting does stands behind a small sign beside its name. Press it to see it.
+- **Installer for Windows:** the pointer no longer jumps to the top left corner when Windows is set to bring it to the default button. It shows the terms, and installs once you agree to them.
 
 ## 0.2.7
 

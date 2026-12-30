@@ -11,7 +11,7 @@ All of it is under `/api`, on this computer only. The app sends a cookie that it
 | `GET /folders/near` | projects it finds on this computer, the last used first |
 | `POST /folders/choose` | `from`. Opens the system's own window to choose a folder, and answers with `path` when it is closed. `null` when nothing was chosen |
 | `POST /folders/show` | `path`. Shows the folder in Explorer, Finder or what the system has |
-| `PUT /settings` | `zone` in minutes from Greenwich, `stopAtLimit`, `updates`, `keepAll` (what agents change is kept without asking), `mainApp`, `atOnce`, `browserWindow`, `folded` (projects whose chats are put away in the list), `sizes` (how wide the side panels are and how high the terminals, by name), `tell` with `outside`, `ask`, `done`, `change`, `discord` with `on` and `project` (whether Discord shows its name), `sounds` with `on`, `volume`, `style`, `away`, `each` |
+| `PUT /settings` | `zone` in minutes from Greenwich, `stopAtLimit`, `updates`, `keepAll` (what agents change is kept without asking), `inFolder` (new agents work right in the folder), `mainApp`, `atOnce`, `browserWindow`, `folded` (projects whose chats are put away in the list), `sizes` (how wide the side panels are and how high the terminals, by name), `tell` with `outside`, `ask`, `done`, `change`, `discord` with `on` and `project` (whether Discord shows its name), `sounds` with `on`, `volume`, `style`, `away`, `each` |
 | `GET /update` | whether there is a newer Harnex: `latest`, `notes`, `page`, `can` (whether it can replace itself), `step` (`rest`, `loading`, `ready`, `starting`) and `part`. Asks GitHub at most every six hours, and not at all without the setting `updates` |
 | `POST /update/look` | asks GitHub now |
 | `POST /update/load` | gets the installer and checks it |
@@ -52,7 +52,9 @@ All of it is under `/api`, on this computer only. The app sends a cookie that it
 | `DELETE /` | takes it off the list. The folder stays |
 | `POST /pause` | `paused` |
 | `PUT /canvas` | `nodes`, `wires` |
-| `POST /agents` | `id`, `name`, `app`, and optionally `title`, `rules`, `may`, `options`, `most`, `icon`, `color`, `server` (its id), `race` (the same word for all that try the same) |
+| `POST /agents` | `id`, `name`, `app`, and optionally `title`, `rules`, `may`, `options`, `most`, `icon`, `color`, `server` (its id), `race` (the same word for all that try the same), `here` (right in the folder of the project, not in a copy) |
+| `GET /old` | chats with Claude Code and Codex in this folder that are not here yet: `app`, `id`, `title`, `at` |
+| `POST /old` | `chat` (its `id`) and `agent` (as for `POST /agents`). Lets it go on in here, right in the folder |
 | `PATCH /agents/{id}`, `DELETE /agents/{id}` | any of these, and `held` to pause it. Of `options` only those that are given change, and `null` makes one what is usual again |
 | `POST /agents/{id}/stop` | ends what it is doing |
 | `POST /agents/{id}/fresh` | ends what it is doing and begins a new conversation in the same chat. What it changed stays, and it is told what was said last |

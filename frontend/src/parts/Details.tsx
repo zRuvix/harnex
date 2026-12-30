@@ -4,13 +4,15 @@ import { RIGHTS, type Agent, type Id } from '../crew'
 import { go } from '../desk'
 import { Icon } from '../icons'
 import { agentItems, shareItems } from '../menus'
+import { link } from '../live/link'
+import { workHere } from '../live/sync'
 import { changeAgent, filesOf, helpersOf, nodeOf, useSame, useStore } from '../store'
 import { bring } from '../story'
 import { Bare } from './Bars'
 import { Where } from './Compose'
 import { HelperRow } from './Helpers'
 import { isPicture, kindOf } from './Picture'
-import { Key, Toggle, menuAt, menuUnder, tint } from './Ui'
+import { Info, Key, Toggle, menuAt, menuUnder, tint } from './Ui'
 
 export function Details({ id }: { id: Id }) {
   const agent = useStore((state) => state.agents.find((each) => each.id === id))
@@ -24,6 +26,7 @@ export function Details({ id }: { id: Id }) {
       <Files id={id} />
       <With agent={agent} />
       <May agent={agent} />
+      {link.on && !agent.race && <Place agent={agent} />}
       <OnServer agent={agent} />
       <Rules key={id} agent={agent} />
       <div className="details-end">
@@ -122,6 +125,15 @@ function May({ agent }: { agent: Agent }) {
     <section>
       <h2>Without asking you</h2>
       {RIGHTS.map(({ right, icon, text }) => <div key={right} className="right" data-on={agent.may[right]}><Icon name={icon} size={18} /><span>{text}</span><Toggle on={agent.may[right]} label={text} onChange={(on) => changeAgent(agent.id, { may: { ...agent.may, [right]: on } })} /></div>)}
+    </section>
+  )
+}
+
+function Place({ agent }: { agent: Agent }) {
+  return (
+    <section>
+      <h2>Where it works</h2>
+      <div className="right" data-on={!!agent.here}><Icon name="folder" size={18} /><span>In your folder<Info>When this is on, what it changes is in your folder at once, and you can undo it under Changes. When it is off, it has a copy and you look over what it changed first.</Info></span><Toggle on={!!agent.here} label="Right in your folder" onChange={(here) => workHere(agent.id, here)} /></div>
     </section>
   )
 }

@@ -11,7 +11,7 @@ import { Media, seenAs } from './Look'
 import { Shared } from './Picture'
 import { Nine } from './Nine'
 import { Copy, Words } from './Words'
-import { Key } from './Ui'
+import { Info, Key } from './Ui'
 import { startFresh } from '../live/sync'
 
 type Part =
@@ -85,7 +85,7 @@ export function Feed({ id, slim }: { id: Id; slim?: boolean }) {
 
 function Hello({ id }: { id: Id }) {
   const agent = agentOf(id)
-  return agent ? <div className="feed-none"><Icon name={agent.icon} size={46} /><h2>{agent.name}</h2><p>Ask for something below. It works in a copy of the project, and nothing changes in yours before you have looked at it.</p></div> : null
+  return agent ? <div className="feed-none"><Icon name={agent.icon} size={46} /><h2>{agent.name}</h2><p>Ask for something below<Info>{agent.here ? 'It works right in your folder, and you can undo what it changes under Changes.' : 'It works in a copy of the project, and nothing changes in yours before you have looked at it.'}</Info></p></div> : null
 }
 
 /** What somebody said, gave or wants to know. */

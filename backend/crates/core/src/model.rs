@@ -83,6 +83,9 @@ pub struct Agent {
     /// It does the same as others that carry the same word here, and the person keeps the best.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub race: Option<String>,
+    /// It works right in the person's folder, and not in a copy of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub here: bool,
     /// The conversation the program keeps, so that it can go on after a restart.
     #[serde(default, skip_serializing)]
     pub session: Option<String>,

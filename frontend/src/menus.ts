@@ -8,7 +8,7 @@ import { assign, bring, finish, pass, share, tell } from './story'
 import { chat, go } from './desk'
 import { kindOf } from './parts/Picture'
 import { link } from './live/link'
-import { startFresh } from './live/sync'
+import { startFresh, workHere } from './live/sync'
 import { close, step, take } from './tabs'
 import { openTerm } from './terms'
 
@@ -103,10 +103,11 @@ export function nodeItems(id: Id): { title: string; items: Item[] } {
       { label: 'Open its chat', icon: 'full', run: () => { set({ one: id }); void go('chat') } },
       '-',
       ...shareItems(id),
-      ...(link.on ? [{ label: 'Terminal in its copy', icon: 'terminal' as const, run: () => void openTerm({ agent: id }) }] : []),
+      ...(link.on ? [{ label: agent.here ? 'Terminal in the folder' : 'Terminal in its copy', icon: 'terminal' as const, run: () => void openTerm({ agent: id }) }] : []),
       { label: 'Connect to', icon: 'link', disabled: !others(id).length, sub: others(id).map((other): Item => ({ label: other.name, icon: other.icon, checked: !!wired(id, other.id), run: () => { const wire = wired(id, other.id); if (wire) cut(wire.id); else connect(id, other.id) } })) },
       '-',
       { label: 'Access', icon: accessOf(agent.may).icon, sub: [...ACCESS.map((access): Item => ({ label: access.name, detail: access.about, icon: access.icon, checked: accessOf(agent.may) === access, run: () => { const now = agentOf(id); if (now) changeAgent(id, { may: { ...now.may, ...access.may } }) } })), '-', ...RIGHTS.filter(({ right }) => right !== 'write' && right !== 'run').map(({ right, icon, text }): Item => ({ label: text, icon, checked: agent.may[right], run: () => { const now = agentOf(id); if (now) changeAgent(id, { may: { ...now.may, [right]: !now.may[right] } }) } }))] },
+      ...(link.on && !agent.race ? [{ label: 'Right in your folder', icon: 'folder' as const, checked: !!agent.here, run: () => workHere(id, !agent.here) }] : []),
       { label: held ? 'Let it go on' : 'Pause it', icon: held ? 'play' : 'pause', keys: 'P', run: () => hold([id], !held) },
       ...(link.on ? [{ label: 'Start fresh', icon: 'reload' as const, run: () => startFresh(id) }] : []),
       '-',

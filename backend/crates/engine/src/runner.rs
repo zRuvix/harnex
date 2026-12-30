@@ -83,7 +83,7 @@ impl Runner {
         let fresh = Arc::new(AtomicBool::new(false));
         let enough = Arc::new(AtomicBool::new(false));
         let soon = Arc::new(Notify::new());
-        let worker = Worker { soon: soon.clone(), room, agent, link: link.clone(), fresh: fresh.clone(), enough: enough.clone(), stop: stop.subscribe(), live: None, queue: VecDeque::new(), over: None, cost: 0.0, missed: None };
+        let worker = Worker { soon: soon.clone(), room, agent, link: link.clone(), fresh: fresh.clone(), enough: enough.clone(), stop: stop.subscribe(), live: None, begun: false, queue: VecDeque::new(), over: None, cost: 0.0, missed: None };
         Self { jobs, stop, link, fresh, enough, soon, task: tokio::spawn(worker.run(queue)) }
     }
 
@@ -146,6 +146,8 @@ struct Worker {
     enough: Arc<AtomicBool>,
     stop: watch::Receiver<u64>,
     live: Option<Live>,
+    /// It is at work right in the person's folder, and what it changed there is not noted yet.
+    begun: bool,
     queue: VecDeque<Job>,
     /// The day on which the person let it go on over its limit.
     over: Option<i64>,
@@ -193,7 +195,8 @@ impl Worker {
             self.room.emit(Change::Turn { id: self.agent.clone(), task: None });
             let task = now.iter().find_map(|job| job.about);
             let title = now.first().map(|job| job.text.chars().take(60).collect::<String>()).unwrap_or_default();
-            let mut did = result.as_ref().ok().cloned();
+            // In the person's folder it also counts when it did not get to the end.
+            let mut did = result.as_ref().ok().cloned().or_else(|| self.begun.then(|| Outcome { stopped: true, ..Outcome::default() }));
             // A task is done only when what it changed can be looked over.
             if task.is_some() && let Some(did) = did.take() {
                 self.note_changes(title.clone(), task, &did).await;
@@ -430,6 +433,10 @@ impl Worker {
         self.say_what_is_missing();
         // With one provider for everybody, it may be too much when all of them ask it at once.
         let _place = self.room.engine.take_place(|| self.room.log(&self.agent, "Waits until another one is through")).await;
+        if !self.begun && self.room.agent(&self.agent)?.here {
+            self.room.work.begin(&self.agent).await?;
+            self.begun = true;
+        }
         let task = jobs.iter().find_map(|job| job.about);
         let hops = jobs.iter().map(|job| job.hops).max().unwrap_or(0);
         self.room.state().turns.insert(self.agent.clone(), Turn { task, hops });
@@ -581,7 +588,8 @@ impl Worker {
     }
 
     /// Makes one thing to look over out of all it changed since the person last looked.
-    async fn note_changes(&self, title: String, task: Option<i64>, outcome: &Outcome) {
+    async fn note_changes(&mut self, title: String, task: Option<i64>, outcome: &Outcome) {
+        let begun = std::mem::take(&mut self.begun);
         let (base, head) = match self.room.work.collect(&self.agent).await {
             Ok(Some(states)) => states,
             Ok(None) => return,
@@ -589,6 +597,9 @@ impl Worker {
         };
         let store = &self.room.engine.store;
         let title = task.and_then(|id| self.room.task(id).ok()).map_or(title, |task| task.title);
+        if begun {
+            return self.note_there(title, &base, head, outcome).await;
+        }
         let open = store.changes(&self.room.id).unwrap_or_default().into_iter().find(|change| change.by == self.agent && matches!(change.state, ChangeState::Open | ChangeState::Back));
         let mut change = open.unwrap_or_else(|| ChangeSet { id: 0, by: self.agent.clone(), title: title.clone(), why: String::new(), at: 0, state: ChangeState::Open, checks: vec![], base: base.clone(), head: String::new(), look: None, wrote: vec![] });
         let mut checks = outcome.checks.clone();
@@ -619,6 +630,27 @@ impl Worker {
             }
         }
         self.room.emit(Change::Changes);
+    }
+
+    /// It worked right in the person's folder. So nothing waits to be let in, but it can be read and undone.
+    async fn note_there(&self, title: String, base: &str, head: String, outcome: &Outcome) {
+        let mut checks = outcome.checks.clone();
+        checks.extend(self.room.state().checked.remove(&self.agent).unwrap_or_default());
+        let noted = async {
+            let wrote = self.room.work.wrote(base, &head).await?;
+            if wrote.is_empty() {
+                return Ok(());
+            }
+            let files: Vec<String> = wrote.iter().map(|file| file.path.clone()).collect();
+            let mut change = ChangeSet { id: 0, by: self.agent.clone(), title, why: short(&outcome.said, 280), at: now(), state: ChangeState::Kept, checks, base: base.into(), head, look: None, wrote };
+            self.room.engine.store.save_change(&self.room.id, &mut change)?;
+            self.room.remember_kept(&change.title, &change.by, &files);
+            Ok::<_, Error>(())
+        };
+        match noted.await {
+            Ok(()) => self.room.emit(Change::Changes),
+            Err(why) => self.room.trouble(format!("What {} changed could not be noted: {why}", self.room.name_of(&self.agent))),
+        }
     }
 
     /// Finishes what is finished, and gives everybody the answer they wait for.
@@ -703,6 +735,11 @@ pub(crate) fn put_down(copy: &Path, id: i64, name: &str, bytes: &[u8]) -> Result
     let safe: String = name.chars().map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '-' }).collect();
     let path = copy.join(".harnex").join(format!("{id}-{}", safe.trim_start_matches('.')));
     std::fs::create_dir_all(copy.join(".harnex"))?;
+    // It can be the person's own folder, and their git should not hear of it.
+    let quiet = copy.join(".harnex/.gitignore");
+    if !quiet.exists() {
+        std::fs::write(quiet, "*\n")?;
+    }
     if std::fs::metadata(&path).map_or(true, |there| there.len() != bytes.len() as u64) {
         std::fs::write(&path, bytes)?;
     }

@@ -6,12 +6,19 @@ use harnex_core::{Agent, Mood, near};
 /// Goes into the agent's own instructions when it can take some, else before its first message.
 pub(crate) fn rules(room: &Room, agent: &Agent, ask_for_no_helpers: bool) -> String {
     let project = room.state().project.clone();
+    let (place, others) = if agent.here {
+        ("You work right in the person's own folder. What you change is there at once, for them and for every program that has it open. They and others can change files at the same time: read a file again before you change it, and leave what you did not make alone. Commit, push and throw things away only when the person asks for it. They can undo what you changed. When work of yours is gone from the files, that was the person: do not put it back unless they ask.",
+         "`team` shows who is there and what they are on")
+    } else {
+        ("You work in your own copy of the project. The person looks over what you changed before it gets into the real folder, so change files freely, and never commit or push. They can also undo what they kept. When work of yours is gone from the files, that was the person: do not put it back unless they ask.",
+         "`team` shows who is there and what they are on, `take_changes` brings what one of them changed into your folder")
+    };
     let mut text = format!(
         "You run inside Harnex, an app in which the person has several coding agents open at once. Here you go by {name}, and you work on \"{project}\".\n\n\
          How it is here\n\
          - Work the way you always do. Plan, build and check by yourself. Nobody is your boss but the person, and you are nobody's.\n\
-         - You work in your own copy of the project. The person looks over what you changed before it gets into the real folder, so change files freely, and never commit or push. They can also undo what they kept. When work of yours is gone from the files, that was the person: do not put it back unless they ask.\n\
-         - Others may be at work in the same code base, each in a copy and a conversation of its own. Leave them alone unless your work touches theirs, or the person asks for it. Then use the harnex tools: `team` shows who is there and what they are on, `take_changes` brings what one of them changed into your folder, `share_file` gives them a picture or a file, and `message` asks them something. After a question, end your turn. The answer comes to you by itself. Never wait in a loop.\n\
+         - {place}\n\
+         - Others may be at work in the same code base, each in a conversation of its own and most in a copy. Leave them alone unless your work touches theirs, or the person asks for it. Then use the harnex tools: {others}, `share_file` gives them a picture or a file, and `message` asks them something. After a question, end your turn. The answer comes to you by itself. Never wait in a loop.\n\
          - `hand_over` gives a piece of work to another one. Only do that when the person wants it.\n\
          - Pictures you make and files you are given are on the shared shelf. `files` lists them and `look_at_file` shows you one.\n\
          - For pages on the web, use the browser tools. The person sees the page while you use it, and can take the mouse at any time. Read a page before you press something on it, and use `browser_steps` when you know the next few things to do. `browser_mouse` drags and points at places, for maps, drawings and games, and `browser_tabs` is for more than one page. Passwords and codes are for the person: ask them to take control.\n\

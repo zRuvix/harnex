@@ -33,11 +33,11 @@ async function nameAll(all: Overview[]) {
 
 export async function begin() {
   if (!link.on || !link.hello) return
-  const { projects: all, stopAtLimit, mainApp, atOnce, browserWindow, folded, sizes, servers, tell, discord, sounds, updates, keepAll } = link.hello
+  const { projects: all, stopAtLimit, mainApp, atOnce, browserWindow, folded, sizes, servers, tell, discord, sounds, updates, keepAll, inFolder } = link.hello
   found()
   // The sample goes, all of it.
   PROJECTS.length = 0
-  set({ project: '', page: 'home', agents: [], tasks: [], nodes: [], wires: [], talk: [], logs: {}, changes: [], files: [], facts: [], tabs: [], mood: {}, plans: {}, one: '', stopAtLimit, mainApp: mainApp ?? '', atOnce: atOnce ?? 0, browserWindow: !!browserWindow, updates: updates ?? true, keepAll: !!keepAll, folded: folded ?? [], sizes: sizes ?? {}, servers: servers ?? [], ...(tell && { tell }), sounds: soundsFrom(sounds), ...(discord && { discord }) })
+  set({ project: '', page: 'home', agents: [], tasks: [], nodes: [], wires: [], talk: [], logs: {}, changes: [], files: [], facts: [], tabs: [], mood: {}, plans: {}, one: '', stopAtLimit, mainApp: mainApp ?? '', atOnce: atOnce ?? 0, browserWindow: !!browserWindow, updates: updates ?? true, keepAll: !!keepAll, inFolder: !!inFolder, folded: folded ?? [], sizes: sizes ?? {}, servers: servers ?? [], ...(tell && { tell }), sounds: soundsFrom(sounds), ...(discord && { discord }) })
   await nameAll(all as Overview[])
   await projects(all as Overview[])
   void loadTerms()

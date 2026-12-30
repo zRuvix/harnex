@@ -29,17 +29,7 @@ const MODES: [(&str, &str, &str, &str, &str, &str); 4] = [
 pub(crate) async fn translate(launch: Launch, cwd: PathBuf, harnex: DuplexStream, slot: Slot, words: LastWords) {
     let (harnex, mut calls) = direct::harnex(harnex);
     let key = ["CODEX_API_KEY", "OPENAI_API_KEY"].into_iter().find_map(|name| launch.env.iter().rev().find(|(each, _)| each == name).map(|(_, key)| key.clone()).or_else(|| std::env::var(name).ok()).filter(|key| !key.is_empty()));
-    let mut launch = launch;
-    let mut settings = vec!["app-server".to_string()];
-    launch.env.retain(|(name, value)| {
-        match name.as_str() {
-            "CODEX_CONFIG" => settings.extend(serde_json::from_str(value).iter().flat_map(|value| words_for("", value))),
-            "MODEL_PROVIDER" => {}
-            _ => return true,
-        }
-        false
-    });
-    launch.args.splice(0..0, settings.into_iter().map(Into::into));
+    let launch = as_server(launch);
     let program = match Program::start(&launch, &cwd, &slot, &words).await {
         Ok(program) => program,
         Err(why) => {
@@ -84,6 +74,26 @@ pub(crate) async fn translate(launch: Launch, cwd: PathBuf, harnex: DuplexStream
             harnex.answer(id, answer);
         }
     }
+}
+
+/// The way it is started so that a program can talk to it.
+pub(crate) fn as_server(mut launch: Launch) -> Launch {
+    let mut settings = vec!["app-server".to_string()];
+    launch.env.retain(|(name, value)| {
+        match name.as_str() {
+            "CODEX_CONFIG" => settings.extend(serde_json::from_str(value).iter().flat_map(|value| words_for("", value))),
+            "MODEL_PROVIDER" => {}
+            _ => return true,
+        }
+        false
+    });
+    launch.args.splice(0..0, settings.into_iter().map(Into::into));
+    launch
+}
+
+/// How Harnex introduces itself.
+pub(crate) fn hello() -> Value {
+    json!({ "clientInfo": { "name": "harnex", "title": "Harnex", "version": env!("CARGO_PKG_VERSION") }, "capabilities": { "experimentalApi": true } })
 }
 
 /// Settings as the words that anybody could type behind `codex`: `-c web_search="live"`.
@@ -142,8 +152,7 @@ struct Codex {
 
 impl Codex {
     async fn hello(&mut self) -> Result<Value, Trouble> {
-        let who = json!({ "name": "harnex", "title": "Harnex", "version": env!("CARGO_PKG_VERSION") });
-        let hello = self.ask("initialize", json!({ "clientInfo": who, "capabilities": { "experimentalApi": true } })).await?;
+        let hello = self.ask("initialize", hello()).await?;
         self.program.say(json!({ "method": "initialized" }));
         // `harnex/0.180.0 (…)`: its own version behind our name.
         let version = hello["userAgent"].as_str().and_then(|agent| agent.split_once('/')?.1.split_whitespace().next()).unwrap_or_default();

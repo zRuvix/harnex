@@ -11,6 +11,9 @@ export function Key({ icon, children, main, warn, disabled, on, onClick, type = 
   return <button type={type} className={`key${main ? ' key-main' : ''}${warn ? ' key-warn' : ''}`} disabled={disabled} aria-pressed={on} onClick={onClick}>{icon && <Icon name={icon} size={17} />}{children}</button>
 }
 
+/** What a thing is about, for whoever wants to know. Nothing of it shows until the icon is pressed, see `Tips.tsx`. */
+export const Info = ({ children }: { children: string }) => <button type="button" className="info" aria-label="What this is" aria-description={children} data-info={children}><Icon name="info" size={16} /></button>
+
 export function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
   return <button type="button" className="toggle" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}><i /></button>
 }

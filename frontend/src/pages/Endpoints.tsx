@@ -4,7 +4,7 @@ import { PROVIDER_ICON, dropEndpoint, modelsAt, saveEndpoint, type Endpoint, typ
 import { Icon, type IconName } from '../icons'
 import { Bare } from '../parts/Bars'
 import { Pick } from '../parts/Compose'
-import { Key } from '../parts/Ui'
+import { Info, Key } from '../parts/Ui'
 import { useStore } from '../store'
 import { FORMATS, Row } from './Programs'
 
@@ -23,8 +23,7 @@ export function Endpoints() {
   const known = (url: string) => presets.find(({ doors }) => doors.some(([, each]) => placeOf(each).split('/')[0] === placeOf(url).split('/')[0]))?.id ?? ''
   return (
     <section className="group">
-      <h2>Endpoints</h2>
-      <p className="soft">Where its models are. Add as many as you like: every model you pick is in the list when you start a chat.</p>
+      <h2>Endpoints<Info>Where its models are. Add as many as you like: every model you pick is in the list when you start a chat.</Info></h2>
       {endpoints.length > 0 && <ul className="endpoints">{endpoints.map((each) => <li key={each.id} data-open={open === each.id}>
         <button type="button" className="program" aria-expanded={open === each.id} onClick={() => setOpen(open === each.id ? null : each.id)}><Icon name={iconFor(known(each.url))} size={24} /><b>{each.name}<code>{placeOf(each.url)}</code></b><small>{each.models.length === 1 ? each.models[0].name || each.models[0].id : `${each.models.length} models`}</small><Icon name="down" size={13} /></button>
         {open === each.id && <Form old={each} onDone={() => setOpen(null)} />}

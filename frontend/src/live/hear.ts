@@ -3,7 +3,7 @@ import { board } from '../canvas/board'
 import { minute } from '../clock'
 import { YOU, type Id } from '../crew'
 import { PROJECTS } from '../data/projects'
-import { NO_TABS, agentOf, forget, get, set, together, type Fact, type Helper, type Line, type Mood, type State, type Tab, type Talk, type Todo } from '../store'
+import { NO_TABS, agentOf, forget, get, set, talkKept, together, type Fact, type Helper, type Line, type Mood, type State, type Tab, type Talk, type Todo } from '../store'
 import { sfx } from '../sound'
 import { heardTerms, type Term } from '../terms'
 import { limitsSoon, sawHarness, type Seen } from '../data/harnesses'
@@ -160,7 +160,7 @@ function hear(event: Event) {
     case 'talk': {
       const talk = talkFrom(event.data)
       const old = get().talk.find(({ id }) => id === talk.id)
-      set(({ talk: all }) => ({ talk: old ? all.map((each) => (each.id === talk.id ? talk : each)) : [...all, talk].slice(-300) }))
+      set(({ talk: all, agents }) => ({ talk: old ? all.map((each) => (each.id === talk.id ? talk : each)) : [...all, talk].slice(-talkKept(agents.length)) }))
       if (answers(talk) && (!old || !answers(old))) sfx.done()
       if (!old) goes(talk)
       else if (talk.kind === 'ask' && talk.answer && old.kind === 'ask' && !old.answer) void board.send(YOU, talk.from, '#ffffff')

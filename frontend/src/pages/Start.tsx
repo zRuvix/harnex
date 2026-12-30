@@ -5,7 +5,8 @@ import { go, newChat, newRace, usual } from '../desk'
 import { OWN, harnessOf, stateOf } from '../data/harnesses'
 import { Icon } from '../icons'
 import { warmProgram } from '../live/warm'
-import { Field, How, Where } from '../parts/Compose'
+import { Field, How, Place, Where } from '../parts/Compose'
+import { Old } from '../parts/Old'
 import { Bare } from '../parts/Bars'
 import { menuUnder } from '../parts/Ui'
 import { useStore } from '../store'
@@ -43,10 +44,11 @@ export function Start() {
           {here.map((each) => <button key={each.id} type="button" role="radio" aria-checked={each === found} onClick={() => { setApp(each.id); dispatchEvent(new CustomEvent('compose')) }}><Icon name={each.icon} size={26} /><b>{each.app}</b></button>)}
           <button type="button" className="start-more" onClick={() => void go('settings', { part: 'programs', program: null })}><Icon name="plus" size={24} /><b>More</b></button>
         </div>
-        {found && base ? <Field draft="new" big focus onBegin={() => warms && warmProgram(warms)} placeholder={`Ask ${found.app} for something`} label={`To ${found.app}`} onSend={(text, clips) => void (others.length ? newRace([{ app: found.id, more: how }, ...others.map(({ app, how }) => ({ app, more: { may: how.may ?? base.may, server: base.server, options: how.options } }))], text, clips) : newChat(found.id, text, how, clips))} keys={<><How app={found.id} now={base} onChange={(change) => setHow((now) => ({ ...now, ...change }))} /><Where now={how.server} onChange={(server) => setHow((now) => ({ ...now, server }))} /></>} />
+        {found && base ? <Field draft="new" big focus onBegin={() => warms && warmProgram(warms)} placeholder={`Ask ${found.app} for something`} label={`To ${found.app}`} onSend={(text, clips) => void (others.length ? newRace([{ app: found.id, more: how }, ...others.map(({ app, how }) => ({ app, more: { may: how.may ?? base.may, server: base.server, options: how.options } }))], text, clips) : newChat(found.id, text, how, clips))} keys={<><How app={found.id} now={base} onChange={(change) => setHow((now) => ({ ...now, ...change }))} />{!others.length && <Place />}<Where now={how.server} onChange={(server) => setHow((now) => ({ ...now, server }))} /></>} />
           : <p className="none">None of the agents Harnex knows is on this computer yet. Press More to see how to get one.</p>}
         {waits && <p className="start-note"><Icon name="login" size={17} />{found.app} {found.id === OWN ? 'needs an endpoint' : 'wants you to sign in'} first. <button type="button" className="text-key" onClick={() => void go('settings', { part: 'programs', program: found.id })}>Show how</button></p>}
         {found && base && <Others all={others} may={base.may} onChange={setOthers} />}
+        {!others.length && <Old />}
         {found && !others.length && <div className="ideas" role="group" aria-label="Ideas">{IDEAS.map(({ name, words }) => <button key={name} type="button" onClick={() => dispatchEvent(new CustomEvent('compose', { detail: words }))}>{name}</button>)}</div>}
       </div>
     </div>

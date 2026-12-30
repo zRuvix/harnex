@@ -147,6 +147,8 @@ export interface State {
   stopAtLimit: boolean
   /** What agents change goes into the project without a look at it first. */
   keepAll: boolean
+  /** New chats work right in the folder of the project. */
+  inFolder: boolean
   /** What new agents run on. Empty when each one has its own. */
   mainApp: string
   /** How many may be at work at once. Zero is as many as there are. */
@@ -179,7 +181,7 @@ let state: State = {
   says: {},
   words: {}, plans: ATLAS.plans ?? {}, helpers: [], seen: {}, harnesses: [], asking: [], presets: [], provider: null, endpoints: [], servers: [], mainApp: '', atOnce: 0, browserWindow: false, folded: [], part: 'programs', program: null,
   picked: [], wire: null, pair: null, paused: false, tool: 'pick', terms: [], shells: [], term: '', drawer: false, sizes: {}, panel: wide, side: typeof innerWidth === 'undefined' || innerWidth > 1240, list: wide, menu: null, naming: null, task: null, carry: null, over: null, wheelZoom: false,
-  snap: true, dots: true, map: wide, wireStyle: 'step', sounds: SOUNDS, askRun: true, stopAtLimit: true, keepAll: false,
+  snap: true, dots: true, map: wide, wireStyle: 'step', sounds: SOUNDS, askRun: true, stopAtLimit: true, keepAll: false, inFolder: false,
 }
 
 const listeners = new Set<() => void>()
@@ -260,7 +262,9 @@ export const setMood = (id: Id, mood: Mood) => set(({ mood: moods }) => ({ mood:
 export const changeTask = (id: number, change: Partial<Task>) => set(({ tasks }) => ({ tasks: tasks.map((task) => (task.id === id ? { ...task, ...change } : task)) }))
 export const changeAgent = (id: Id, change: Partial<Agent>) => set(({ agents }) => ({ agents: agents.map((agent) => (agent.id === id ? { ...agent, ...change } : agent)) }))
 export const changeNode = (id: Id, change: Partial<Node>) => set(({ nodes }) => ({ nodes: nodes.map((node) => (node.id === id ? { ...node, ...change } : node)) }))
-export const addTalk = (talk: Talk) => set((state) => ({ talk: [...state.talk, { ...talk, at: minute() }].slice(-300) }))
+/** How much of the talk stays in the page. With many chats it is more, so that each has something to show. */
+export const talkKept = (chats: number) => Math.max(300, chats * 60)
+export const addTalk = (talk: Talk) => set((state) => ({ talk: [...state.talk, { ...talk, at: minute() }].slice(-talkKept(state.agents.length)) }))
 export const changeTalk = (id: number, change: object) => set(({ talk }) => ({ talk: talk.map((each) => (each.id === id ? ({ ...each, ...change } as Talk) : each)) }))
 export const log = (id: Id, text: string, said = false) => set(({ logs }) => (logs[id]?.at(-1)?.text === text ? {} : { logs: { ...logs, [id]: [...(logs[id] ?? []), { at: minute(), text, ...(said && { said }) }].slice(-200) } }))
 /** What this one and somebody else said to each other. */

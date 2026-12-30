@@ -87,9 +87,10 @@ import SpeedIcon from 'reicon-react/icons/Gauge'
 import ServerIcon from 'reicon-react/icons/Server'
 import LookIcon from 'reicon-react/icons/Eye'
 import RaceIcon from 'reicon-react/icons/Flag'
+import InfoIcon from 'reicon-react/icons/InfoCircle'
 
 const ICONS = {
-  server: ServerIcon, race: RaceIcon, eye: LookIcon, droid: MicrochipIcon, auggie: TelescopeIcon, terminal: TerminalIcon,
+  info: InfoIcon, server: ServerIcon, race: RaceIcon, eye: LookIcon, droid: MicrochipIcon, auggie: TelescopeIcon, terminal: TerminalIcon,
   speed: SpeedIcon, branch: BranchIcon, reload: ReloadIcon, out: OutIcon, sliders: SlidersIcon, login: LoginIcon, alert: AlertIcon, bolt: BoltIcon, stop: StopIcon, side: SidebarLeft, at: AtIcon,
   align: Align, alignTop: AlignTop, back: Back, chat: Chat, check: Check, code: Code, copy: Copy, cpu: Cpu, pointer: Pointer,
   down: Down, file: File, folder: Folder, full: Full, fit: Fit, gear: Gear, globe: Globe, hand: Hand, link: Link, lock: Lock,

@@ -6,7 +6,8 @@ import { chosenIn, harnessOf, nameFor, turn } from '../data/harnesses'
 import { Icon } from '../icons'
 import { shareItems } from '../menus'
 import { addFiles } from '../shelf'
-import { agentOf, changeAgent, useStore } from '../store'
+import { agentOf, changeAgent, set, useStore } from '../store'
+import { link } from '../live/link'
 import { warmAgent } from '../live/warm'
 import { stop, tell } from '../story'
 import { Bare } from './Bars'
@@ -93,6 +94,16 @@ export function How({ app, now, onChange }: { app?: string; now: Settings; onCha
     })}
     <Pick short label="Access" title="How freely it works" name={access.name} icon={access.icon} items={() => ACCESS.map((each): Item => ({ label: each.name, detail: each.about, icon: each.icon, checked: each === access, run: () => onChange({ may: { ...now.may, ...each.may } as Rights }) }))} />
   </>
+}
+
+/** Whether a new chat works in a copy or right in the folder. The next one is the same again. */
+export function Place() {
+  const on = useStore((state) => state.inFolder)
+  if (!link.on) return null
+  return <Pick short label="Where it works" title="Where it works" icon={on ? 'folder' : 'copy'} name={on ? 'In your folder' : 'In a copy'} items={() => [
+    { label: 'In a copy', detail: 'You look over what it changed before it gets into your folder', icon: 'copy', checked: !on, run: () => set({ inFolder: false }) },
+    { label: 'In your folder', detail: 'What it changes is there at once. You can undo it under Changes', icon: 'folder', checked: on, run: () => set({ inFolder: true }) },
+  ]} />
 }
 
 /** On which server it may work, when the person has any. */

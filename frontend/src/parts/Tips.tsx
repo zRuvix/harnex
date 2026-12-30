@@ -1,5 +1,6 @@
 /** The words that come up over a thing. There is one of these for the whole app, and it shows whatever stands in
-    `title`, so a new button only needs its `title` and never a tooltip of its own. */
+    `title`, so a new button only needs its `title` and never a tooltip of its own. What stands in `data-info` comes up only
+    when it is pressed, and goes with the next press. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 const WAIT = 420
@@ -20,6 +21,9 @@ export function Tips() {
     let timer = 0
     let shown = false
     let gone = -Infinity
+    /** The one that was pressed, and the one that was open until this press. */
+    let open: Element | null = null
+    let was: Element | null = null
     let at = { x: 0, y: 0 }
 
     const show = (element: HTMLElement, words: string, pointer: boolean) => {
@@ -30,7 +34,7 @@ export function Tips() {
       shown = true
       setTip({ text: words, box: large ? { left: at.x, right: at.x, top: at.y - 4, bottom: at.y + 14 } : box })
     }
-    const hide = () => { clearTimeout(timer); if (shown) { shown = false; gone = performance.now(); setTip(null) } }
+    const hide = () => { clearTimeout(timer); open = null; if (shown) { shown = false; gone = performance.now(); setTip(null) } }
     // As long as the pointer is over it the title is taken off, or the system would show its own as well.
     const take = () => { text = over?.getAttribute('title') || text; over?.removeAttribute('title') }
     // What it says can change while somebody looks, like "Copy" to "Copied".
@@ -63,12 +67,22 @@ export function Tips() {
       hide()
       timer = window.setTimeout(() => show(element, element.title, false), WAIT)
     }
-    const onKey = (event: KeyboardEvent) => { if (event.key !== 'Tab') hide() }
+    const press = () => { was = open; hide() }
+    const onKey = (event: KeyboardEvent) => { if (event.key !== 'Tab') press() }
+    const onClick = (event: MouseEvent) => {
+      const element = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-info]') : null
+      if (!element || element === was) return
+      hide()
+      show(element, element.dataset.info!, false)
+      open = element
+    }
     const whole = { capture: true, passive: true }
     addEventListener('pointerover', onOver, whole)
     addEventListener('pointermove', onMove, whole)
     addEventListener('focusin', onFocus)
-    for (const what of ['pointerdown', 'scroll', 'wheel', 'focusout', 'blur', 'resize']) addEventListener(what, hide, whole)
+    for (const what of ['scroll', 'wheel', 'focusout', 'blur', 'resize']) addEventListener(what, hide, whole)
+    addEventListener('pointerdown', press, whole)
+    addEventListener('click', onClick, true)
     addEventListener('keydown', onKey, true)
     document.documentElement.addEventListener('pointerleave', leave)
     return () => {
@@ -76,7 +90,9 @@ export function Tips() {
       removeEventListener('pointerover', onOver, whole)
       removeEventListener('pointermove', onMove, whole)
       removeEventListener('focusin', onFocus)
-      for (const what of ['pointerdown', 'scroll', 'wheel', 'focusout', 'blur', 'resize']) removeEventListener(what, hide, whole)
+      for (const what of ['scroll', 'wheel', 'focusout', 'blur', 'resize']) removeEventListener(what, hide, whole)
+      removeEventListener('pointerdown', press, whole)
+      removeEventListener('click', onClick, true)
       removeEventListener('keydown', onKey, true)
       document.documentElement.removeEventListener('pointerleave', leave)
     }

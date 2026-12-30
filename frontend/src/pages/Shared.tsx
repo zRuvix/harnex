@@ -10,7 +10,7 @@ import { isPicture, kindOf, sizeOf } from '../parts/Picture'
 import { link } from '../live/link'
 import { Tree } from './Tree'
 import { Edge } from '../parts/Edge'
-import { Choice, Key, Name, menuAt, tint } from '../parts/Ui'
+import { Choice, Info, Key, Name, menuAt, tint } from '../parts/Ui'
 import { addFiles, readWords, removeFile, writeFact } from '../shelf'
 import { anyOf, get, nameOf, set, useStore, type Fact, type SharedFile } from '../store'
 import { share } from '../story'
@@ -165,7 +165,7 @@ function Facts({ facts }: { facts: Fact[] }) {
   const [adds, setAdds] = useState(false)
   return (
     <div className="facts">
-      <p className="soft">Every agent reads these before it starts. They write down what they find out, and you can change all of it.</p>
+      <p className="soft">Every agent reads these<Info>They read them before they start and write down what they find out. You can change all of it.</Info></p>
       <ul>
         {facts.toSorted((a, b) => b.at - a.at).map((fact) => <FactRow key={fact.key} fact={fact} />)}
         {adds && <FactRow fact={null} onDone={() => setAdds(false)} />}

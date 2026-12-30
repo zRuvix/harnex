@@ -6,13 +6,14 @@ import { link } from '../live/link'
 import { Bare } from '../parts/Bars'
 import { Pick } from '../parts/Compose'
 import type { Item } from '../parts/Menu'
-import { Choice, Key, Toggle } from '../parts/Ui'
+import { Choice, Info, Key, Toggle } from '../parts/Ui'
 import { Copy } from '../parts/Words'
 import { set, useStore } from '../store'
 import { Endpoints } from './Endpoints'
 
-export function Row({ name, about, children }: { name: string; about?: string; children: ReactNode }) {
-  return <div className="setting"><span><b>{name}</b>{about && <small>{about}</small>}</span>{children}</div>
+/** `about` explains it and stays behind its icon. `says` is how things stand right now, and that shows. */
+export function Row({ name, about, says, children }: { name: string; about?: string; says?: string; children: ReactNode }) {
+  return <div className="setting"><span><b>{name}{about && <Info>{about}</Info>}</b>{says && <small>{says}</small>}</span>{children}</div>
 }
 
 /** Text that is saved once somebody is through with it. */
@@ -57,8 +58,7 @@ export function Programs() {
   const here = harnesses.filter(({ program }) => program)
   const rest = harnesses.filter(({ program }) => !program)
   return <>
-    <h1>Programs</h1>
-    <p className="soft setting-text">Each of these can be an agent in Harnex. HarneX Agent is a part of Harnex and talks to any model you give it. The others run on this computer with your own sign-in{provider ? `, or on ${provider.name}, which they share` : ', or you set one provider that all of them share'}.</p>
+    <h1>Programs<Info>{`Each of these can be an agent in Harnex. HarneX Agent is a part of Harnex and talks to any model you give it. The others run on this computer with your own sign-in${provider ? `, or on ${provider.name}, which they share` : ', or you set one provider that all of them share'}.`}</Info></h1>
     <h2 className="part-head">On this computer</h2>
     <ul className="programs">{here.map((harness) => <Line key={harness.id} harness={harness} />)}{!here.length && <li className="none">None of them yet.</li>}</ul>
     <h2 className="part-head">You can add</h2>
@@ -174,9 +174,8 @@ function One({ harness }: { harness: Harness }) {
     {ours && shares && <section className="group"><Row name={`Also on ${provider.name}`} about={provider.model ? `The model you set for all programs, ${provider.model}, is in its list too.` : 'Set a model there first, under One provider for all.'}><Toggle on={setup.shared} label={`Also on ${provider.name}`} onChange={(shared) => save({ shared })} /></Row></section>}
 
     {!ours && <section className="group">
-      <h2>Account</h2>
+      <h2>Account{!shares && <Info>{provider && !harness.takes.length ? `It only works with its own account, so it cannot use ${provider.name}.` : `It uses its own sign-in${harness.takes.length ? '. It could also run on a provider that all of them share' : ''}.`}</Info>}</h2>
       {shares && <Row name="Runs on" about={setup.shared ? `It uses the key and the model you set for ${provider.name}.` : 'It uses its own sign-in, or a key of its own.'}><Choice label="Runs on" value={setup.shared ? 'shared' : 'own'} onChange={(value) => save({ shared: value === 'shared' })} options={[{ value: 'own', name: 'Its own' }, { value: 'shared', name: provider.name }]} /></Row>}
-      {!shares && <p className="soft">{provider && !harness.takes.length ? `It only works with its own account, so it cannot use ${provider.name}.` : `It uses its own sign-in${harness.takes.length ? '. It could also run on a provider that all of them share' : ''}.`}</p>}
       {!(shares && setup.shared) && harness.program && (state.kind === 'ready' || extra || harness.accounts) && <Accounts harness={harness} signIn={(app) => void signIn(app)} />}
       {!(shares && setup.shared) && harness.signIn && !['ready', 'off'].includes(state.kind) && <>
         {/* The line alone would sign in the first account. */}
@@ -189,7 +188,7 @@ function One({ harness }: { harness: Harness }) {
 
     {harness.program && harness.updates && <section className="group">
       <h2>Version</h2>
-      <Row name={harness.told?.version || 'It does not say'} about={newer(harness) ? `${harness.told!.latest} is out.` : harness.told?.version && harness.told.latest ? 'This is the newest one.' : 'Harnex cannot see here whether there is a newer one.'}>{(newer(harness) || !harness.told?.version || !harness.told.latest) && <Update harness={harness} />}</Row>
+      <Row name={harness.told?.version || 'It does not say'} says={newer(harness) ? `${harness.told!.latest} is out.` : harness.told?.version && harness.told.latest ? 'This is the newest one.' : 'Harnex cannot see here whether there is a newer one.'}>{(newer(harness) || !harness.told?.version || !harness.told.latest) && <Update harness={harness} />}</Row>
     </section>}
 
     {!!seen?.options.length && <section className="group">
@@ -243,7 +242,7 @@ function Variables({ all, onSave }: { all: Variable[]; onSave: (all: Variable[])
   const add = () => { if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return; onSave([...all.filter((each) => each.name !== name), { name, value }]); setName(''); setValue('') }
   return (
     <div className="variables">
-      <span><b>Variables</b><small>Only this program sees them. Secret ones are never shown again.</small></span>
+      <span><b>Variables<Info>Only this program sees them. Secret ones are never shown again.</Info></b></span>
       {all.map((each) => <p key={each.name}><code>{each.name}</code><code>{each.hidden ? 'Saved' : each.value}</code><Bare icon="close" label={`Take out ${each.name}`} size={16} onClick={() => onSave(all.filter(({ name }) => name !== each.name))} /></p>)}
       <form onSubmit={(event) => { event.preventDefault(); add() }}><input className="field small" value={name} placeholder="NAME" aria-label="Name of the variable" spellCheck={false} onChange={(event) => setName(event.target.value.trim())} /><input className="field small" value={value} placeholder="Value" aria-label="Its value" spellCheck={false} onChange={(event) => setValue(event.target.value)} /><Key type="submit" icon="plus" disabled={!name}>Add</Key></form>
     </div>
@@ -269,8 +268,7 @@ export function ProviderPage() {
   const able = harnesses.filter(({ takes }) => takes.some((each) => doors.includes(each)))
   const ready = !!id && !!model.trim() && (!own || /^https?:\/\//.test(url))
   return <>
-    <h1>One provider for all</h1>
-    <p className="soft setting-text">One key and one model for every agent that can use it. You don't need any of this when your programs are signed in themselves.</p>
+    <h1>One provider for all<Info>One key and one model for every agent that can use it. You don't need any of this when your programs are signed in themselves.</Info></h1>
     <div className="start-apps" role="radiogroup" aria-label="Provider">
       <button type="button" role="radio" aria-checked={!id} onClick={() => { setId(''); if (provider) void saveProvider(null) }}><Icon name="user" size={26} /><b>None</b></button>
       {presets.map((each) => <button key={each.id} type="button" role="radio" aria-checked={each.id === id} onClick={() => { setId(each.id); setModel(provider?.id === each.id ? provider.model : ''); setKey('') }}><Icon name={(PROVIDER_ICON[each.id as keyof typeof PROVIDER_ICON] ?? 'cpu') as IconName} size={26} /><b>{each.name}</b></button>)}

@@ -10,7 +10,7 @@ use axum::{
     routing::{get, patch, post, put},
 };
 use harnex_core::{Canvas, Reply};
-use harnex_engine::{Decision, Error, NewAgent, NewCommit, NewFile, NewLook, NewPull, NewProject, NewTask, Room};
+use harnex_engine::{Bring, Decision, Error, NewAgent, NewCommit, NewFile, NewLook, NewPull, NewProject, NewTask, Room};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -46,6 +46,7 @@ pub(crate) fn routes() -> Router<App> {
         .route("/pause", post(pause))
         .route("/canvas", put(canvas))
         .route("/agents", post(add_agent))
+        .route("/old", get(old_chats).post(bring_old))
         .route("/agents/{agent}", patch(edit_agent).delete(drop_agent))
         .route("/agents/{agent}/stop", post(stop_agent))
         .route("/agents/{agent}/fresh", post(start_over))
@@ -136,6 +137,7 @@ async fn hello(State(app): State<App>) -> Answer {
         "sounds": app.engine.store.setting::<Value>("sounds").map_err(Error::from)?,
         "servers": app.engine.servers(),
         "keepAll": app.engine.keeps_all(),
+        "inFolder": app.engine.in_folder(),
         "updates": looks_for_newer(&app)?,
         "stopAtLimit": app.engine.store.setting::<bool>("stopAtLimit").map_err(Error::from)?.unwrap_or(true),
     }))
@@ -204,7 +206,7 @@ async fn start_newer(State(app): State<App>) -> Answer {
 }
 
 async fn settings(State(app): State<App>, Json(new): Json<Value>) -> Answer {
-    for key in ["zone", "stopAtLimit", "updates", "keepAll"] {
+    for key in ["zone", "stopAtLimit", "updates", "keepAll", "inFolder"] {
         if let Some(value) = new.get(key).filter(|value| value.is_i64() || value.is_boolean()) {
             app.engine.store.save_setting(key, value).map_err(Error::from)?;
         }
@@ -383,6 +385,13 @@ async fn canvas(State(app): State<App>, Path(id): Path<String>, Json(new): Json<
     done()
 }
 
+/// Chats of this folder with Claude Code and Codex that are not in Harnex yet.
+async fn old_chats(State(app): State<App>, Path(id): Path<String>) -> Answer {
+    give(room(&app, &id).await?.old_chats().await?)
+}
+async fn bring_old(State(app): State<App>, Path(id): Path<String>, Json(bring): Json<Bring>) -> Answer {
+    give(room(&app, &id).await?.bring_old(bring).await?)
+}
 async fn add_agent(State(app): State<App>, Path(id): Path<String>, Json(new): Json<NewAgent>) -> Answer {
     give(room(&app, &id).await?.add_agent(new)?)
 }

@@ -1,7 +1,7 @@
 /** What Harnex sounds like, and when. Everything can be tried before it is needed. */
 import { useRef } from 'react'
 import { Icon } from '../icons'
-import { Toggle } from '../parts/Ui'
+import { Info, Toggle } from '../parts/Ui'
 import { SOUNDS, type SoundName, type Sounds, type SoundStyle } from '../data/sounds'
 import { tryOut } from '../sound'
 import { get, set, useStore } from '../store'
@@ -33,7 +33,7 @@ export function Hearing() {
   const row = ([name, title, about]: [SoundName, string, string]) => (
     <div key={name} className="setting sound-row">
       <button type="button" className="sound-try" aria-label={`Play: ${title}`} title="Play it" onClick={() => tryOut(name)}><Icon name="play" size={16} /></button>
-      <span><b>{title}</b><small>{about}</small></span>
+      <span><b>{title}<Info>{about}</Info></b></span>
       <Toggle on={sounds.each[name]} label={title} onChange={(on) => { change({ each: { ...get().sounds.each, [name]: on } }); if (on) tryOut(name) }} />
     </div>
   )

@@ -29,6 +29,8 @@
 .tip::before { position: absolute; bottom: 100%; left: var(--arrow, 50%); width: 14px; height: 7px; margin: 0 0 -1px -7px; clip-path: polygon(50% 0, 100% 100%, 0 100%); content: ''; background: #fff; }
 .tip[data-above='true']::before { top: 100%; bottom: auto; margin: -1px 0 0 -7px; clip-path: polygon(0 0, 100% 0, 50% 100%); }
 @keyframes tip { from { opacity: 0; } }
+/* What a thing is about, behind its icon */
+.info { display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -4px 0 -4px 3px; border-radius: calc(7px * var(--k)); color: #6f6f6f; vertical-align: middle; } .info:hover { color: var(--ink); } h1 .info { margin-left: 6px; }
 /* Nothing shows a scrollbar, also not what is made later: it scrolls all the same. Only here,
    so that nobody has to think of it. */
 *, *::before, *::after { scrollbar-width: none !important; }

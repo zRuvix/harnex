@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { addressOf, checkServer, dropServer, saveServer, serverTerm, type Checked, type NewServer, type Server } from '../data/servers'
 import { Icon } from '../icons'
-import { Key } from '../parts/Ui'
+import { Info, Key } from '../parts/Ui'
 import { useStore } from '../store'
 import { Row } from './Programs'
 
@@ -10,14 +10,12 @@ export function Servers() {
   const servers = useStore((state) => state.servers)
   const [open, setOpen] = useState<string | null>(servers.length ? null : 'new')
   return <>
-    <h1>Servers</h1>
-    <p className="soft setting-text">Add a VPS, and agents can build, test and run things on it. They still change files here, and you look over the changes as always. What changed goes to the server just before a command runs.</p>
+    <h1>Servers<Info>Add a VPS, and agents can build, test and run things on it. They still change files here. Choose which chat uses a server when you start it, or beside the chat. Harnex signs in with your SSH keys and never sees a password.</Info></h1>
     {servers.length > 0 && <ul className="endpoints">{servers.map((each) => <li key={each.id} data-open={open === each.id}>
       <button type="button" className="program" aria-expanded={open === each.id} onClick={() => setOpen(open === each.id ? null : each.id)}><Icon name="server" size={24} /><b>{each.name}<code>{addressOf(each)}</code></b><Icon name="down" size={13} /></button>
       {open === each.id && <Form key={JSON.stringify(each)} old={each} onDone={() => setOpen(null)} />}
     </li>)}</ul>}
     {open === 'new' ? <Form onDone={servers.length ? () => setOpen(null) : undefined} onSaved={setOpen} /> : <div className="keys server-add"><Key icon="plus" main={!servers.length} onClick={() => setOpen('new')}>Add a server</Key></div>}
-    <p className="soft setting-text">Choose which chat uses a server when you start it, or beside the chat. Harnex signs in with your SSH keys and never sees a password.</p>
   </>
 }
 

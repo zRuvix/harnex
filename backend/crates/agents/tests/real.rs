@@ -143,3 +143,20 @@ async fn a_shared_provider_needs_no_account() {
         assert!(matches!(nobody, Err(Error::SignIn)), "{app}: {nobody:?}");
     }
 }
+
+/// Looks for old chats in the folder that HARNEX_OLD names. It prints how many and how much, not what.
+#[tokio::test]
+#[ignore = "reads the chats of whoever runs it"]
+async fn old_chats_are_found() {
+    let folder = std::path::PathBuf::from(std::env::var("HARNEX_OLD").expect("HARNEX_OLD names a folder"));
+    for app in ["claude", "codex"] {
+        let how = || launch(app, &Setup::default(), None).unwrap();
+        let start = Instant::now();
+        let found = harnex_agents::old_chats(app, how(), &folder).await.unwrap();
+        println!("{app}: {} chats after {:?}", found.len(), start.elapsed());
+        for chat in found.iter().take(3) {
+            let words = harnex_agents::old_words(app, how(), &folder, &chat.id).await.unwrap();
+            println!("  {} letters in the title, {} by the person, {} answers", chat.title.len(), words.iter().filter(|words| words.person).count(), words.iter().filter(|words| !words.person).count());
+        }
+    }
+}

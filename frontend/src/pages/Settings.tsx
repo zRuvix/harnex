@@ -6,7 +6,7 @@ import { link } from '../live/link'
 import { lookForUpdate } from '../live/update'
 import { mod } from '../menus'
 import { Edge } from '../parts/Edge'
-import { Choice, Key, Toggle } from '../parts/Ui'
+import { Choice, Info, Key, Toggle } from '../parts/Ui'
 import { UpdateDoes } from '../parts/Update'
 import { set, useStore, type State } from '../store'
 import { Hearing } from './Hearing'
@@ -28,17 +28,24 @@ const PARTS: { id: string; name: string; icon: IconName }[] = [
   { id: 'updates', name: 'Updates', icon: 'download' },
 ]
 
+const ABOUT: Record<string, string | undefined> = {
+  agents: 'How freely an agent works is set under its chat. A command that deletes a folder, pushes or publishes is asked about every time. Harnex keeps everything on this computer. What agents read goes to their own makers, as it always does.',
+  browser: 'Agents share one browser, each with a page of its own. It has none of your sign-ins, and you can take control of a page at any time.',
+  discord: 'What is written in chats, tasks and files is never shown. Discord has to be open on this computer.',
+}
+
 export function Settings() {
   const part = useStore((state) => state.part)
   const program = useStore((state) => state.program)
   const name = PARTS.find(({ id }) => id === part)?.name
+  const about = part && ABOUT[part]
   return (
     <div className="page settings">
       <nav className="settings-list" aria-label="Settings">{PARTS.map(({ id, name, icon }) => <button key={id} type="button" aria-current={id === part ? 'page' : undefined} onClick={() => set({ part: id, program: null })}><Icon name={icon} size={19} />{name}</button>)}</nav>
       <Edge of="settings" at="left" />
       <section key={part + (program ?? '')} className="settings-main"><div className="narrow">
         {part === 'programs' ? <Programs /> : part === 'provider' ? <ProviderPage /> : part === 'servers' ? <Servers /> : <>
-          <h1>{name}</h1>
+          <h1>{name}{about && <Info>{about}</Info>}</h1>
           {part === 'look' && <Look />}{part === 'canvas' && <Board />}{part === 'agents' && <Agents />}{part === 'browser' && <Web />}{part === 'told' && <Told />}{part === 'sounds' && <Hearing />}{part === 'discord' && <Discord />}{part === 'keys' && <Keys />}{part === 'updates' && <Updates />}
         </>}
       </div></section>
@@ -46,7 +53,7 @@ export function Settings() {
   )
 }
 
-type Switch = 'snap' | 'dots' | 'map' | 'wheelZoom' | 'askRun' | 'calm' | 'stopAtLimit' | 'updates' | 'keepAll'
+type Switch = 'snap' | 'dots' | 'map' | 'wheelZoom' | 'askRun' | 'calm' | 'stopAtLimit' | 'updates' | 'keepAll' | 'inFolder'
 function Switch({ name, about, of, not }: { name: string; about?: string; of: Switch; not?: boolean }) {
   const on = useStore((state) => state[of])
   return <Row name={name} about={about}><Toggle on={not ? !on : on} label={name} onChange={(next) => set({ [of]: not ? !next : next } as Partial<State>)} /></Row>
@@ -75,17 +82,16 @@ function Agents() {
   return <>
     <Row name="At work at once" about="The others wait for their turn. Fewer are easier on a small computer."><Choice label="At work at once" value={atOnce} onChange={(atOnce) => set({ atOnce })} options={[{ value: 1, name: '1' }, { value: 2, name: '2' }, { value: 4, name: '4' }, { value: 8, name: '8' }, { value: 0, name: 'All' }]} /></Row>
     <Switch of="stopAtLimit" name="Pause at the limit" about="An agent stops when it has used its tokens for the day." />
+    {link.on && <Switch of="inFolder" name="Work right in my folder" about="New chats change your files at once, and you can undo it under Changes. Otherwise each has a copy, and you look first." />}
     {link.on && <Switch of="keepAll" name="Keep everything by itself" about="What an agent changed goes into your project when it is done. You can undo it later under Changes. A race still waits for you." />}
     {!link.on && <Switch of="askRun" name="Ask me before commands run" about="Unless you let an agent run them by itself." />}
-    <p className="soft setting-text">How freely an agent works is set under its chat. A command that deletes a folder, pushes or publishes is asked about every time.</p>
-    {link.on && <p className="soft setting-text">Harnex {link.hello?.version}. It keeps everything on this computer. What agents read goes to their own makers, as it always does.</p>}
   </>
 }
 function Web() {
   const shows = useStore((state) => state.browserWindow)
   const here = !link.on || link.hello?.browser
   return <>
-    <p className="soft setting-text">{here ? 'Agents share one browser, each with a page of its own. It has none of your sign-ins, and you can take control of a page at any time.' : 'There is no Chrome, Edge or Chromium on this computer. Install one of them, and agents can use the web.'}</p>
+    {!here && <p className="soft setting-text">There is no Chrome, Edge or Chromium on this computer. Install one of them, and agents can use the web.</p>}
     <Row name="A window of its own" about="The pages also show in a window beside Harnex. Counts from the next time the browser starts."><Toggle on={shows} label="A window of its own" onChange={(browserWindow) => set({ browserWindow })} /></Row>
   </>
 }
@@ -94,16 +100,16 @@ function Told() {
   const row = (key: keyof State['tell'], name: string, about: string) => <Row name={name} about={about}><Toggle on={tell[key]} label={name} onChange={(on) => set({ tell: { ...tell, [key]: on } })} /></Row>
   const [leave, setLeave] = useState(allowed)
   const outside = tell.outside && leave !== 'denied' && leave !== 'default'
-  const about = leave === 'denied' ? 'This browser says no to it. Allow notifications for this page in its settings.' : 'You get a notification when you look at another window. Press it to get to the chat.'
+  const no = leave === 'denied' ? 'This browser says no to it. Allow notifications for this page in its settings.' : undefined
+  const about = 'You get a notification when you look at another window. Press it to get to the chat.'
   const change = async (on: boolean) => { if (on && leave === 'default') setLeave(await askLeave()); set({ tell: { ...tell, outside: on } }) }
-  return <><Row name="Also outside of Harnex" about={about}><Toggle on={outside} label="Also outside of Harnex" onChange={(on) => void change(on)} /></Row>{row('ask', 'An agent has a question', 'It comes up on every page, with the answers beside it.')}{row('done', 'An agent is done', 'With an answer or with a task. A short line at the bottom that goes away by itself.')}{row('change', 'Something to review', 'A number on Changes and on the bell.')}</>
+  return <><Row name="Also outside of Harnex" about={about} says={no}><Toggle on={outside} label="Also outside of Harnex" onChange={(on) => void change(on)} /></Row>{row('ask', 'An agent has a question', 'It comes up on every page, with the answers beside it.')}{row('done', 'An agent is done', 'With an answer or with a task. A short line at the bottom that goes away by itself.')}{row('change', 'Something to review', 'A number on Changes and on the bell.')}</>
 }
 function Discord() {
   const discord = useStore((state) => state.discord)
   return <>
     <Row name="Show on Discord" about="What you do in Harnex and how many agents are at work, below your name. Everybody who sees you there sees it."><Toggle on={discord.on} label="Show on Discord" onChange={(on) => set({ discord: { ...discord, on } })} /></Row>
     {discord.on && <Row name="Name of the project" about="It says which project you are in as well."><Toggle on={discord.project} label="Name of the project" onChange={(project) => set({ discord: { ...discord, project } })} /></Row>}
-    <p className="soft setting-text">What is written in chats, tasks and files is never shown. Discord has to be open on this computer.</p>
   </>
 }
 
@@ -114,7 +120,7 @@ function Updates() {
   if (!link.on) return <p className="soft setting-text">This is the sample. It has nothing to update.</p>
   const about = update?.trouble ?? (update?.latest ? `${update.latest} is out.` : update?.seen ? `This is the newest one. Looked ${ago(at(update.seen))}.` : 'Harnex has not looked for a newer one yet.')
   return <>
-    <Row name={`Harnex ${link.hello?.version}`} about={about}>{update?.latest ? <UpdateDoes update={update} /> : <Key disabled={busy} onClick={() => void look()}>{busy ? 'Looking' : 'Look now'}</Key>}</Row>
+    <Row name={`Harnex ${link.hello?.version}`} says={about}>{update?.latest ? <UpdateDoes update={update} /> : <Key disabled={busy} onClick={() => void look()}>{busy ? 'Looking' : 'Look now'}</Key>}</Row>
     <Switch of="updates" name="Look by itself" about="Asks GitHub every few hours while Harnex is open. Nothing about you or your projects goes there." />
   </>
 }
