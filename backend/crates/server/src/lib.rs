@@ -1,4 +1,4 @@
-//! Harnex on its port: the API the app uses, the tools agents use, and the app's own files.
+//! Harnex on its port: the tools agents use, and an API for programs of the person.
 //!
 //! It listens on this computer only, and every request needs a key. A page somebody has open in
 //! their normal browser can therefore not reach it, even if it guesses the port.
@@ -6,16 +6,15 @@
 mod api;
 mod guard;
 mod live;
-mod pick;
-mod places;
+pub mod pick;
+pub mod places;
 mod mcp;
 mod show;
-mod site;
 mod update;
 
-use axum::{Router, extract::DefaultBodyLimit, middleware, serve::ListenerExt, routing::{any, get, post}};
+use axum::{Router, extract::DefaultBodyLimit, middleware, serve::ListenerExt, routing::{any, post}};
 pub use pick::{PICKER, Picker};
-pub use update::{INSTALLER, Installer};
+pub use update::{INSTALLER, Installer, Updates};
 pub use harnex_agents::small_runtime;
 pub use harnex_engine::own_agent;
 use harnex_engine::{Config, Engine, new_key};
@@ -56,6 +55,7 @@ pub(crate) fn look() -> JoinHandle<Found> {
 
 pub struct Running {
     pub engine: Arc<Engine>,
+    pub updates: Arc<Updates>,
     pub port: u16,
     pub key: String,
     stop: watch::Sender<bool>,
@@ -65,9 +65,9 @@ pub struct Running {
 }
 
 impl Running {
-    /// The address that opens the app. It holds the key, so it is for the person alone.
+    /// Where the API is.
     pub fn address(&self) -> String {
-        format!("http://127.0.0.1:{}/?key={}", self.port, self.key)
+        format!("http://127.0.0.1:{}/api", self.port)
     }
 
     /// Ends every agent and the browser, and then the server.
@@ -95,8 +95,8 @@ pub fn data_folder() -> PathBuf {
     }
 }
 
-/// The same port as last time, when it is free. To a browser another port is another site, for which
-/// it would read and prepare all of the app again at every start.
+/// The same port as last time, when it is free. A program that uses the API finds it
+/// where it was.
 async fn listen(options: &Options) -> anyhow::Result<(TcpListener, u16)> {
     let note = options.data.join("port");
     let last = if options.port == 0 { std::fs::read_to_string(&note).ok().and_then(|port| port.trim().parse::<u16>().ok()).filter(|port| *port >= 1024) } else { None };
@@ -127,13 +127,12 @@ pub async fn start(options: Options) -> anyhow::Result<Running> {
     engine.watch_for_alerts();
     engine.tell_discord();
     let key = new_key(24);
-    let app = App { engine: engine.clone(), key: key.as_str().into(), port, found: Arc::new(std::sync::Mutex::new(Some((std::time::Instant::now(), look())))), updates };
+    let app = App { engine: engine.clone(), key: key.as_str().into(), port, found: Arc::new(std::sync::Mutex::new(Some((std::time::Instant::now(), look())))), updates: updates.clone() };
     let inside = Router::new()
         .nest("/api", api::routes())
         .route("/api/events", any(live::events))
         .route("/api/live/{agent}", any(live::view))
         .route("/api/terminals/{term}/live", any(live::terminal))
-        .fallback(get(site::serve))
         .layer(middleware::from_fn_with_state(app.clone(), guard::person));
     let router = Router::new()
         // Agents have keys of their own. They get to their tools and to nothing else.
@@ -151,7 +150,7 @@ pub async fn start(options: Options) -> anyhow::Result<Running> {
             tracing::error!("The server stopped: {why}");
         }
     });
-    Ok(Running { engine, port, key, stop, lock, task })
+    Ok(Running { engine, port, key, updates, stop, lock, task })
 }
 
 #[cfg(test)]

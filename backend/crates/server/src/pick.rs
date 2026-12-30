@@ -15,7 +15,7 @@ pub static PICKER: OnceLock<Picker> = OnceLock::new();
 /// A second one would only lie over the first.
 static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-pub(crate) async fn folder(from: PathBuf) -> Result<Option<PathBuf>, String> {
+pub async fn folder(from: PathBuf) -> Result<Option<PathBuf>, String> {
     let Ok(_one) = ONE.try_lock() else { return Err("The window to choose a folder is open already. It may be behind this one.".into()) };
     if let Some(picker) = PICKER.get() {
         let (say, hear) = oneshot::channel();
@@ -62,7 +62,7 @@ async fn said(command: &mut Command) -> std::io::Result<Option<PathBuf>> {
 }
 
 /// Shows a folder where the person looks at all their files. Only folders: a file could be started by this.
-pub(crate) fn show(folder: &Path) -> std::io::Result<()> {
+pub fn show(folder: &Path) -> std::io::Result<()> {
     if !folder.is_absolute() || !folder.is_dir() {
         return Err(std::io::ErrorKind::NotFound.into());
     }

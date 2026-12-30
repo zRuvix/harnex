@@ -14,7 +14,7 @@ There is also one of its own, HarneX Agent, which works with any model you give 
 
 **[Get Harnex for Windows, macOS or Linux](https://github.com/zRuvix/harnex/releases/latest)**. You also need [Git](https://git-scm.com). On Windows the installer needs no administrator.
 
-The files are not signed yet, so Windows may say that it protected your PC: press **More info** and **Run anyway**. Harnex was tried on Windows; the ones for macOS and Linux are built and tested by GitHub, but nobody has tried them by hand yet. [What is new](CHANGELOG.md).
+The files are not signed yet, so Windows may say that it protected your PC: press **More info** and **Run anyway**. The ones for macOS and Linux are built and tested by GitHub, but nobody has tried them by hand yet. [What is new](CHANGELOG.md).
 
 Closing the window leaves Harnex beside the clock: agents go on, and it is back at once when you press the icon. Out of sight it gives its memory back. A right click on the icon quits it, starts it with your computer, or makes closing really close it. On Linux it closes for real unless you choose otherwise there.
 
@@ -32,20 +32,17 @@ It uses the sign-in they already have and never sees your password. Or put in on
 
 ## Build it yourself
 
-You need [Node.js](https://nodejs.org) 22 or newer, [Rust](https://rustup.rs) 1.92 or newer, and Git. For pull requests you also need [GitHub's `gh`](https://cli.github.com), signed in.
+You need [Rust](https://rustup.rs) 1.99 or newer and Git. For pull requests you also need [GitHub's `gh`](https://cli.github.com), signed in.
 
 ```sh
-npm run setup      # once
-npm run start      # opens Harnex in your browser
-npm run desktop    # or in a window of its own
-npm run installer  # makes an installer for the system you are on
+cd native && cargo run --release
 ```
 
-Installers end up in `desktop/target/release/bundle`.
+On Windows that also needs the C++ build tools, and on Linux `libasound2-dev`.
 
-The desktop window also needs what [Tauri needs on your system](https://v2.tauri.app/start/prerequisites/). On Windows that is the C++ build tools; the web view is there already.
+`npm run installer` makes an installer for the system you are on and puts it in `native/target/release/bundle`. Only that needs [Node.js](https://nodejs.org), 22 or newer.
 
-`harnex doctor` shows what is on your computer.
+`cargo run -p harnex-server -- doctor` in `backend/` shows what is on your computer.
 
 ## HarneX Agent
 
@@ -86,13 +83,20 @@ Then choose the server when you start a chat, or beside the chat later. The agen
 
 ```
 Harnex/
-├── frontend/          The app: React and TypeScript
-│   └── src/
-│       ├── canvas/    The board, its wires and its dots
-│       ├── pages/     One file for each page
-│       ├── parts/     What pages are made of
-│       ├── live/      The link to the backend
-│       └── sample/    A made-up project, for when no backend is there
+├── native/            The app: Rust, drawn by Rune, without a web page
+│   ├── src/
+│   │   ├── pages/     A folder or a file for each page
+│   │   ├── shell/     What is around the pages: the list, the bar, what comes up
+│   │   ├── ui/        What pages are made of, and how it moves
+│   │   ├── state/     What the window knows, and what it hears from the engine
+│   │   ├── engine/    The way to the backend
+│   │   ├── desktop/   The place beside the clock, notifications, the start with the computer
+│   │   ├── sample/    A made-up project, for pictures and tests
+│   │   └── tests/     The window, pressed and typed in
+│   ├── assets/        Fonts, icons and logos
+│   ├── icons/         The icon of the program
+│   ├── installer/     The one for Windows
+│   └── scripts/       Makes installers, and measures
 ├── backend/           The Rust workspace
 │   └── crates/
 │       ├── core/      What an agent, a task and a rule is
@@ -101,8 +105,7 @@ Harnex/
 │       ├── browser/   The browser agents share
 │       ├── work/      A copy of the project for each agent, and reviews
 │       ├── engine/    Brings all of it together
-│       └── server/    The API, and the `harnex` program
-├── desktop/           The window and the installers
+│       └── server/    The tools for agents, and an API
 └── docs/              How it works
 ```
 

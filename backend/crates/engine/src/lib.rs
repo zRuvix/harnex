@@ -23,16 +23,17 @@ mod term;
 mod tools;
 
 pub use alerts::Tell;
-pub use discord::{Here, Shows};
+pub use discord::{Doing, Here, Shows};
 /// HarneX Agent, as the program that Harnex starts again for it.
 pub use harnex_agent::run as own_agent;
-pub use apps::{Checked, Seen, Shown};
+pub use harnex_browser::{Input, Tab, TabInfo};
+pub use apps::{Checked, Plan, Seen, Shown, Told};
 pub use person::{Decision, NewAgent, NewFile, NewProject, NewTask, ShownChange};
 pub use look::NewLook;
 pub use old::Bring;
 pub use room::Room;
 pub use servers::Server;
-pub use ship::{Harbor, NewCommit, NewPull};
+pub use ship::{Kept, Harbor, NewCommit, NewPull};
 pub use term::{NewTerm, Shell, Term, TermShown};
 pub use tools::{call as call_tool, list as tool_list};
 

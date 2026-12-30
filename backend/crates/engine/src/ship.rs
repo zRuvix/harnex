@@ -9,9 +9,9 @@ use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
 /// Something the person kept that is not in a commit yet.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Kept {
-    title: String,
-    by: String,
-    files: Vec<String>,
+    pub title: String,
+    pub by: String,
+    pub files: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]

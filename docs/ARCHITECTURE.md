@@ -1,11 +1,11 @@
 # How it works
 
 ```
- the app (frontend)
-   │  HTTP for what you do, one WebSocket for what happens
- server ── engine ──┬── agents ──► claude, codex, gemini … (one program each)
+ the app (native)
+   │  calls for what you do, events for what happens
+ engine ────────────┬── agents ──► claude, codex, gemini … (one program each)
               │     │                 │
-              │     │                 └──► /mcp: the tools Harnex gives them
+              │     │                 └──► server, /mcp: the tools Harnex gives them
               │     ├── browser ──► Chrome, one tab for each agent
               │     ├── work ─────► a copy of the project for each agent
               │     └── store ────► SQLite and a folder of files
@@ -100,36 +100,28 @@ Keys you type into Harnex are in `private.json` in its data folder, never in the
 
 ## Terminals
 
-A terminal is a real one (`engine/src/term.rs`), with ConPTY on Windows. It belongs to the backend and not to the page, so it goes on when the page is loaded again. The last 400 KB are kept for whoever looks next. Agents have no way to it.
+A terminal is a real one (`engine/src/term.rs`), with ConPTY on Windows. It belongs to the engine and not to the window, so it goes on when the window is closed. The last 400 KB are kept for whoever looks next. Agents have no way to it.
 
 ## Events
 
-Every change is written to SQLite and sent out under one lock, with a number that goes up. The app asks for a snapshot when it opens a project and then only follows the events. If it misses some, it asks for a new snapshot. Events of the same 16 milliseconds travel together, so a busy project is drawn once for all of them.
+Every change is written to SQLite and sent out under one lock, with a number that goes up. The app asks for a snapshot when it opens a project and then only follows the events. If it misses some, it asks for a new snapshot. What comes between two pictures is drawn once for all of it.
 
 ## The app
 
-`frontend/src/story.ts` is the seam. It has one set of functions and two sides: `live/` sends them to Harnex, `sample/` plays them out. That is why the app can also be shown as a single page without anything behind it.
+`native/` is the window. [Rune](https://github.com/anomalyco/rune) draws it on the graphics card, so there is no web page and no browser in it. Rune is not released yet and stays at one commit. The app is a workspace of its own, so the backend can be built and tested without a window system.
 
-The canvas has a still layer for dots and wires, and one for what moves. While nothing moves, nothing is drawn. Animations only move or fade things, so the browser can run them without the rest of the app. Pages other than the chat are loaded when they are wanted, and the canvas is only there once somebody looked at it.
+The engine runs in the same program. What the person does is a call in `engine/`, and what happens comes back as events into `state/hear.rs`. Everything in `pages/`, `shell/` and `ui/` only draws the state. The server runs as well, because agents find their tools at it. `harnex-server` is the same without a window, with an [API](API.md).
 
-## The native app
-
-`native/` is the app once more, drawn by [Rune](https://github.com/anomalyco/rune) instead of a web page. It is meant to take the place of `frontend/` and `desktop/`, and does so once every page is there. So far it has Chat, a new chat, Changes and Tasks.
-
-The engine runs in the same program. What the person does is a call in `link.rs`, and what happens comes back as events into `state.rs`. Everything in `view/` only draws that state. The server still runs, because the agents find their tools at it. The lines of a change are drawn only while they are in sight.
-
-It is a workspace of its own, so the backend can be built and tested without it. Rune is not released yet and stays at one commit.
+A picture is only drawn when something changed. Long lists and the lines of a change are there only while they are in sight. What moves is described in `ui/motion.rs` and goes with springs, so it can turn around halfway. **Motion** in the settings, or less motion in the system, turns it off.
 
 ## Opening and resting
 
-In the desktop window the server starts beside the window and not before it, and looks for programs while the window is still being made. It reads every folder of the path once instead of asking for each program in each folder. It takes the same port as last time, because to a browser another port is another site, and it would read and prepare the whole app again.
-
-`desktop/src/tray.rs` is what happens when the window is closed. It is hidden and the web view is asked to use less memory. After a minute the window is gone and only the server is left. What was typed and not sent is kept. While the window is away, agent programs without work end after 90 seconds and not after 15 minutes. They go on with the same conversation when they are needed.
+`desktop/` is what makes it a program of the computer. A second start brings the first window forward. When the window is closed it is really gone, with all it had on the graphics card, and the engine stays beside the clock. What was typed and not sent is kept. While the window is away, agent programs without work end after 90 seconds and not after 15 minutes. They go on with the same conversation when they are needed.
 
 ## Updates
 
-`backend/crates/server/src/update.rs` asks GitHub for the latest release when the app wants to know, gets the installer into `updates` in the data folder and compares its SHA-256 with the one of the release. The desktop app then ends the agents and the server, starts the installer with `/P /UPDATE /R` and is gone, and the installer opens the new one. Only an installed Harnex on Windows can do that. Everywhere else the button leads to the page of the release.
+`backend/crates/server/src/update.rs` asks GitHub for the latest release when the app wants to know, gets the installer into `updates` in the data folder and compares its SHA-256 with the one of the release. Harnex then ends the agents and the server, starts the installer with `/P /UPDATE /R` and is gone, and the installer opens the new one. Only an installed Harnex on Windows can do that. Everywhere else the button leads to the page of the release.
 
 ## The Windows installer
 
-It is NSIS, with the steps of Tauri's own installer and pages that look like the app. `desktop/installer/harnex.nsi` is Tauri's template; what differs says `Harnex:`. `look.nsh` draws the window, `pages.nsh` has what is asked, and `English.nsh` all the words. The program goes to `Programs\Harnex` in the local app data, apart from `Harnex` beside it, where chats and settings are. The uninstaller leaves those alone unless the person ticks the box. `node desktop/installer/art.mjs` takes the pictures of the app anew, and `fonts/fonts.py` makes the fonts.
+It is NSIS, with the steps of Tauri's installer and pages that look like the app. Tauri's tool fills it in and runs it; the program itself has nothing of Tauri. `native/installer/harnex.nsi` is Tauri's template; what differs says `Harnex:`. `look.nsh` draws the window, `pages.nsh` has what is asked, and `English.nsh` all the words. The program goes to `Programs\Harnex` in the local app data, apart from `Harnex` beside it, where chats and settings are. The uninstaller leaves those alone unless the person ticks the box. The pictures in `art/` are of the app, and `fonts/fonts.py` makes the fonts.

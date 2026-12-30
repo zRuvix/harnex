@@ -18,12 +18,12 @@ const DEEP: usize = 4;
 const LONG: Duration = Duration::from_millis(1500);
 const MANY: usize = 300;
 
-pub(crate) fn home() -> PathBuf {
+pub fn home() -> PathBuf {
     std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(|| "/".into())
 }
 
 /// `~` is the home folder. Nothing at all is that too.
-pub(crate) fn place(path: Option<String>) -> PathBuf {
+pub fn place(path: Option<String>) -> PathBuf {
     match path.map(|path| path.trim().to_owned()).filter(|path| !path.is_empty()) {
         Some(path) => match path.strip_prefix('~') {
             Some(rest) => home().join(rest.trim_start_matches(['/', '\\'])),
@@ -68,13 +68,13 @@ fn shows(entry: &DirEntry) -> bool {
 }
 
 /// Whether a folder is there, and what it is to the person.
-pub(crate) fn about(at: &Path) -> std::io::Result<Value> {
+pub fn about(at: &Path) -> std::io::Result<Value> {
     std::fs::read_dir(at)?;
     Ok(json!({ "path": at, "up": at.parent(), "home": home() }))
 }
 
 /// Projects on this computer, the last used first. Looks beside those it knows, at home and on the other drives.
-pub(crate) fn near(known: &[String]) -> Vec<Value> {
+pub fn near(known: &[String]) -> Vec<Value> {
     let beside = known.iter().filter_map(|path| Path::new(path).parent().map(Path::to_path_buf));
     // All at the same time, so that a full drive takes nothing from the others.
     let looks: Vec<_> = [beside.collect(), vec![home()]].into_iter().chain(drives().into_iter().map(|drive| vec![drive])).map(|roots| std::thread::spawn(move || search(roots))).collect();

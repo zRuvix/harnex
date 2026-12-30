@@ -1,5 +1,12 @@
 # What is new
 
+## Next
+
+- **A program and no web page:** the whole app is now Rust, drawn by [Rune](https://github.com/anomalyco/rune) on your graphics card. It looks the same and has every page it had. It no longer needs a web view, on any system, and closing the window gives back all of its memory while your agents go on beside the clock.
+- **Everything moves:** pages come from the side of their tab, and the color of what is chosen travels to the next one. The list, the details and the terminals slide in and out, folders and steps unfold, and menus have a way out as well. All of it goes with springs, so it turns around when you press again halfway. **Motion** in the settings, or less motion in your system, turns it off.
+- **No outlines:** what is chosen or in focus lies on a lighter color.
+- **Gone:** Harnex no longer opens in a browser, and there is no `.rpm` any more. On Fedora and others take the AppImage. `harnex-server` still runs the agents without a window and has the API.
+
 ## 0.2.8
 
 - **Claude Code and Codex run directly:** Harnex starts the program you installed and talks to it itself. Until now a small adapter from npm stood between them. That is gone, and with it the download at the first start and the need for Node.js. Chats, models and settings you have go on as they were, and more arguments you set under **How it is started** now reach the program itself.
@@ -17,7 +24,7 @@
   | Memory without drawing | | 44 MB |
   | Until the first picture | 540 ms | 590 ms, with writing it to a file |
 
-  Without a graphics card the processor draws, and that takes most of the native memory. The engine is in neither of them. Windows and a real window are not measured yet. `native/bench.py` measures it again.
+  Without a graphics card the processor draws, and that takes most of the native memory. The engine is in neither of them. Windows and a real window are not measured yet. `native/scripts/bench.py` measures it again.
 
 ## 0.2.7
 

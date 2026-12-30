@@ -15,7 +15,7 @@ use tokio::{io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, WriteHalf},
 /// Harnex among Discord's applications. It is no secret.
 const APP: &str = "1586796410614055137";
 const PAGE: &str = "https://github.com/zRuvix/harnex";
-const PICTURE: &str = "https://raw.githubusercontent.com/zRuvix/harnex/main/desktop/icons/icon.png";
+const PICTURE: &str = "https://raw.githubusercontent.com/zRuvix/harnex/main/native/icons/icon.png";
 
 /// Discord takes five changes in twenty seconds.
 const BETWEEN: Duration = Duration::from_secs(5);

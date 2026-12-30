@@ -92,6 +92,8 @@ impl Desk {
 }
 
 fn options(data: PathBuf) -> Options {
+    // Without it these tests would start themselves as agents, and those again.
+    assert!(std::env::var_os("HARNEX_DEMO_AGENT").is_some(), "Run cargo inside `backend/`, where `.cargo/config.toml` names the demo agent");
     Options { data, port: 0, program: env!("CARGO_BIN_EXE_harnex").into(), browser_window: false, ssh: None }
 }
 
