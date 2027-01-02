@@ -21,6 +21,35 @@ fn press(rt: &mut Runtime<State>, key: &str) {
 }
 
 #[test]
+fn sidebar_wraps_distinct_logins_and_skips_duplicate_plans() {
+    let mut rt = window(|state| {
+        let scene = sample::SCENES.iter().find(|(name, _)| *name == "plans").unwrap().1;
+        scene(state);
+        state.frame.plans = false;
+        let first = state.settings.one("claude").unwrap().clone();
+        for i in 0..8 {
+            let mut one = first.clone();
+            one.id = format!("claude-{i}");
+            let account = one.told.as_mut().unwrap().account.as_mut().unwrap();
+            account.who = match i {
+                0 => " ME@EXAMPLE.COM ".into(),
+                1 | 2 => String::new(),
+                _ => format!("user{i}@example.com"),
+            };
+            account.signed_in = i != 7;
+            state.settings.all.push(one);
+        }
+    });
+    let (_, first) = rt.find("plan-badge-claude").unwrap();
+    assert!(rt.find("plan-badge-claude-0").is_none());
+    assert!(rt.find("plan-badge-claude-7").is_none());
+    for i in 1..=6 { assert!(rt.find(&format!("plan-badge-claude-{i}")).is_some()) }
+    assert!(rt.find("plan-badge-claude-6").unwrap().1 > first);
+    press(&mut rt, "plan-key");
+    assert!(rt.state.frame.plans);
+}
+
+#[test]
 fn a_press_opens_another_chat() {
     let mut rt = window(sample::chat);
     press(&mut rt, "chat-b");

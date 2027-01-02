@@ -9,12 +9,38 @@ use rune::{El, Tx, col, row, text};
 use serde_json::{Value, json};
 
 pub const OWN: &str = "hx";
+pub(crate) fn identity(one: &Shown) -> Option<&str> {
+    let account = one.told.as_ref()?.account.as_ref()?;
+    let who = account.who.trim();
+    (account.signed_in && !who.is_empty()).then_some(who)
+}
+
+fn existing<'a>(all: &'a [Shown], of: &str, name: &str) -> Option<&'a Shown> {
+    let label: String = name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(40).collect();
+    all.iter().find(|one| one.of == of && ((!label.is_empty() && one.account.eq_ignore_ascii_case(&label))
+        || identity(one).is_some_and(|who| who.eq_ignore_ascii_case(name.trim()))))
+}
+
 pub fn name_for(one: &Shown) -> String {
     let name = harnex_agents::harness(one.of).map_or(one.of, |known| known.name);
     if one.account.is_empty() { name.into() } else { format!("{name} {}", one.account) }
 }
 pub fn icon_of(one: &Shown) -> &'static str {
     harnex_agents::harness(one.of).map_or("cpu", |known| known.icon)
+}
+
+#[test]
+fn existing_account_matches_label_or_login_within_program() {
+    let mut state = State::default();
+    let scene = crate::sample::SCENES.iter().find(|(name, _)| *name == "programs").unwrap().1;
+    scene(&mut state);
+    let mut one = state.settings.one("claude").unwrap().clone();
+    one.account = "My Work".into();
+    let all = std::slice::from_ref(&one);
+    assert!(existing(all, "claude", "  MY   work ").is_some());
+    assert!(existing(all, "claude", " ME@example.com ").is_some());
+    assert!(existing(all, "codex", "My Work").is_none());
+    assert!(existing(all, "claude", "Home").is_none());
 }
 fn has_key(one: &Shown) -> bool {
     one.setup["env"].as_array().is_some_and(|all| all.iter().any(|each| each["name"].as_str() == one.key && one.key.is_some()))
@@ -238,6 +264,9 @@ fn account(state: &State, one: &Shown, shares: bool, shared: bool, kind: &str) -
             let ((word, kind), open, on) = (state_of(state, each), each.id.clone(), each.id == one.id);
             let account = each.told.as_ref().and_then(|told| told.account.as_ref());
             let about = account.map(|account| [account.who.as_str(), account.plan.as_str()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ")).filter(|about| kind == "ready" && !about.is_empty()).unwrap_or(word);
+            let duplicate = identity(each).and_then(|who| state.settings.all.iter().take_while(|other| other.id != each.id)
+                .find(|other| other.of == each.of && identity(other).is_some_and(|id| id.eq_ignore_ascii_case(who))));
+            let about = duplicate.map_or(about, |other| format!("Already signed in as {}", name_for(other)));
             let name = if each.account.is_empty() { name_for(each) } else { each.account.clone() };
             let mut line_ = press(format!("account-{open}"), name.clone(), move |s: &mut State| open_program(s, Some(&open))).w_full().min_w(0.0).min_h(p(56.0)).px(p(16.0)).py(p(8.0)).gap(p(14.0)).radius(r(13.0)).fill(hex(0x181818)).hover_fill(hex(IN)).child(light(kind)).child(col().grow(1.0).min_w(0.0).child(words(name, 15.5, 600.0, INK)).child(line(about, 14.0, 400.0, SOFT)));
             if on && many > 1 { line_ = line_.child(words("This one", 14.0, 400.0, SOFT)) }
@@ -250,10 +279,20 @@ fn account(state: &State, one: &Shown, shares: bool, shared: bool, kind: &str) -
             let add = move |s: &mut State| {
                 let name = s.text(NAME).trim().to_string();
                 let Some(link) = s.link.clone().filter(|_| !name.is_empty()) else { return };
+                if let Some(one) = existing(&s.settings.all, of, &name) {
+                    let id = one.id.clone();
+                    s.drafts.remove(NAME);
+                    open_program(s, Some(&id));
+                    s.trouble("This account is already here. Opened its settings.");
+                    return;
+                }
+                if !s.settings.busy.insert(NAME.into()) { return }
                 let engine = link.engine.clone();
-                link.ask(async move { engine.name_account(of, &name, true) }, |s, made, _| {
+                link.try_ask(async move { engine.name_account(of, &name, true) }, |s, result, _| {
+                    s.settings.busy.remove(NAME);
+                    let made = match result { Ok(made) => made, Err(why) => return s.trouble(why) };
                     let id = made.id.clone();
-                    s.settings.all.push(made);
+                    if s.settings.one(&id).is_none() { s.settings.all.push(made) }
                     s.drafts.remove(NAME);
                     open_program(s, Some(&id));
                     super::look(s);

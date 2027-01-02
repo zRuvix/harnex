@@ -1,7 +1,7 @@
 //! How much is used of what the person pays for: a number for each plan that is always in sight, and all of it on a press.
 
 use crate::pages::settings::{icon_of, name_for, show_program};
-use crate::pages::usage::can_say;
+use crate::pages::usage::{plan_accounts, signed_in};
 use crate::state::{Page, State};
 use crate::ui::*;
 use harnex_agents::Limit;
@@ -21,8 +21,7 @@ fn resets(limit: &Limit, now: i64) -> String {
 }
 /// All that can say it, the one with the least left first, each with its fullest window.
 fn rows(state: &State) -> Vec<(&Shown, Option<&Limit>)> {
-    let most = |one: &Shown| one.told.as_ref().and_then(|told| told.account.as_ref()).is_none_or(|account| account.signed_in);
-    let mut all: Vec<_> = state.settings.all.iter().filter(|one| can_say(one) && (one.told.is_some() || one.plan.is_some())).map(|one| (one, one.plan.iter().filter(|_| most(one)).flat_map(|plan| &plan.limits).max_by(|a, b| used(a, state.now).total_cmp(&used(b, state.now))))).collect();
+    let mut all: Vec<_> = plan_accounts(&state.settings.all).into_iter().map(|one| (one, one.plan.iter().filter(|_| signed_in(one)).flat_map(|plan| &plan.limits).max_by(|a, b| used(a, state.now).total_cmp(&used(b, state.now))))).collect();
     all.sort_by(|a, b| { let of = |limit: Option<&Limit>| limit.map_or(-1.0, |limit| used(limit, state.now)); of(b.1).total_cmp(&of(a.1)) });
     all
 }
@@ -33,11 +32,11 @@ pub fn key(state: &State) -> Option<El> {
     if all.is_empty() { return None }
     let open = state.frame.plans;
     Some(press("plan-key", "How much of your plans is used", move |s: &mut State| if open { s.frame.plans = false } else { show(s) }).min_h(p(36.0)).px(p(12.0)).py(p(5.0)).radius(r(12.0)).fill(if open { hex(0x1a1a1a) } else { rune::Color::TRANSPARENT }).hover_fill(hex(0x1a1a1a)).press_scale(0.98)
-        .child(row().flex_wrap().center_y().gap(p(12.0)).children(all.into_iter().map(|(one, most)| {
+        .min_w(0.0).flex_wrap().gap(p(10.0)).children(all.into_iter().map(|(one, most)| {
             let used = used(most, state.now).round();
             let ink = hex(heat(used, 0xb4b4b4));
-            row().center_y().gap(p(6.0)).help(format!("{}, {}: {used}% used", name_for(one), most.name)).child(pic(icon_of(one), 16.0).color(ink)).child(words(format!("{used}%"), 13.5, 550.0, 0).color(ink))
-        }))))
+            row().key(format!("plan-badge-{}", one.id)).center_y().gap(p(6.0)).help(format!("{}, {}: {used}% used", name_for(one), most.name)).child(pic(icon_of(one), 16.0).color(ink)).child(words(format!("{used}%"), 13.5, 550.0, 0).color(ink))
+        })))
 }
 /// Opens it, and asks once more in the background.
 pub fn show(state: &mut State) {

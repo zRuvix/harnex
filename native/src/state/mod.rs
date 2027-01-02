@@ -202,6 +202,9 @@ impl State {
         let step = if self.one.as_ref().is_some_and(|id| self.busy(id)) { 1000 } else { 30_000 };
         if time - self.now >= step {
             self.now = time;
+            if self.usage.next_refresh > 0 && time >= self.usage.next_refresh {
+                crate::pages::usage::refresh(self);
+            }
             shows = true;
         }
         if shows { tx.wake_after(Duration::from_millis(step as u64)) }

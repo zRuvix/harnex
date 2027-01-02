@@ -830,6 +830,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "harnex"
+version = "0.3.0"
+dependencies = [
+ "alacritty_terminal",
+ "anyhow",
+ "chrono",
+ "harnex-agents",
+ "harnex-core",
+ "harnex-engine",
+ "harnex-server",
+ "harnex-work",
+ "png",
+ "rodio",
+ "rune",
+ "rune-notify",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "winresource",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "harnex-agent"
 version = "0.3.0"
 dependencies = [
@@ -866,31 +891,6 @@ dependencies = [
  "tracing",
  "which",
  "winreg 0.56.0",
-]
-
-[[package]]
-name = "harnex"
-version = "0.3.0"
-dependencies = [
- "alacritty_terminal",
- "anyhow",
- "chrono",
- "harnex-agents",
- "harnex-core",
- "harnex-engine",
- "harnex-server",
- "harnex-work",
- "png",
- "rodio",
- "rune",
- "rune-notify",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "winresource",
- "zune-jpeg",
 ]
 
 [[package]]

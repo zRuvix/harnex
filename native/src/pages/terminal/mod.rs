@@ -19,10 +19,11 @@ pub struct Terminals {
     pub one: Option<String>,
     pub high: f32,
     pub screens: HashMap<String, Screen>,
+    pub sign_ins: HashMap<String, String>,
     starts: bool,
 }
 impl Default for Terminals {
-    fn default() -> Self { Self { open: false, all: vec![], one: None, high: p(300.0), screens: HashMap::new(), starts: false } }
+    fn default() -> Self { Self { open: false, all: vec![], one: None, high: p(300.0), screens: HashMap::new(), sign_ins: HashMap::new(), starts: false } }
 }
 impl Terminals {
     /// Those of the open project, and those that belong to none.
@@ -42,6 +43,18 @@ pub fn hear(state: &mut State) {
     state.terminals.all = link.engine.terminals();
     let all = &mut state.terminals;
     all.screens.retain(|id, _| all.all.iter().any(|term| term.id == *id));
+    all.sign_ins.retain(|id, app| {
+        let running = all.all.iter().any(|term| term.id == *id && term.ended.is_none());
+        if !running && let Some(one) = state.settings.one(app) {
+            if crate::pages::usage::can_say(one) {
+                state.usage.asking += 1;
+                link.limits(app.clone(), true);
+            } else {
+                link.meet(app, false);
+            }
+        }
+        running
+    });
     // The last one ended, so there is nothing left to show.
     if before > 0 && all.mine(state.project.as_deref()).next().is_none() { all.open = false }
 }

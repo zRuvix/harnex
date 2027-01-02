@@ -28,6 +28,7 @@ pub struct Usage {
     pub today: Used,
     /// How many programs are still asked for what is left of their plan.
     pub asking: usize,
+    pub next_refresh: i64,
     wide: f32,
 }
 
@@ -54,10 +55,17 @@ fn thousands(k: f64) -> String {
 pub fn look(state: &mut State) {
     let Some(link) = state.link.clone() else { return };
     read(state);
-    link.harnesses();
-    let all: Vec<String> = state.settings.all.iter().filter(|one| can_say(one)).map(|one| one.id.clone()).collect();
-    state.usage.asking = all.len();
-    link.limits(all);
+    link.harnesses_with_limits();
+}
+
+pub fn refresh(state: &mut State) {
+    let Some(link) = &state.link else { return };
+    if state.usage.asking != 0 { return }
+    state.usage.next_refresh = harnex_core::now() + 5 * 60_000;
+    for one in state.settings.all.iter().filter(|one| can_say(one)) {
+        state.usage.asking += 1;
+        link.limits(one.id.clone(), one.told.is_none());
+    }
 }
 /// The numbers of the span that is shown. They come anew whenever an agent is through with something.
 pub fn read(state: &State) {
@@ -68,6 +76,26 @@ pub fn read(state: &State) {
 }
 pub fn can_say(one: &Shown) -> bool {
     matches!(one.of, "claude" | "codex" | "grok" | "antigravity") && one.program.is_some() && one.setup["off"] != true && !(one.shares && one.setup["shared"] == true)
+}
+
+/// Keep the newest reading for each known login. Unknown logins stay separate.
+pub(crate) fn plan_accounts(all: &[Shown]) -> Vec<&Shown> {
+    use super::settings::programs::identity;
+    let mut rows: Vec<&Shown> = Vec::new();
+    for one in all.iter().filter(|one| can_say(one) && (one.told.is_some() || one.plan.is_some())) {
+        if let Some(who) = identity(one)
+            && let Some(old) = rows.iter_mut().find(|other| other.of == one.of && identity(other).is_some_and(|id| id.eq_ignore_ascii_case(who))) {
+            let reading = |one: &Shown| one.plan.as_ref().filter(|plan| !plan.limits.is_empty()).map(|plan| plan.at);
+            if reading(one) > reading(old) { *old = one }
+        } else {
+            rows.push(one);
+        }
+    }
+    rows
+}
+
+pub(crate) fn signed_in(one: &Shown) -> bool {
+    one.told.as_ref().and_then(|told| told.account.as_ref()).is_none_or(|account| account.signed_in)
 }
 
 pub fn usage(state: &State) -> El {
@@ -141,7 +169,7 @@ fn numbers(all: &[(&Agent, Vec<f64>)], span: Span) -> El {
 
 /// What is left of what the person pays for, as the programs say it.
 fn plans(state: &State) -> Option<El> {
-    let all: Vec<&Shown> = state.settings.all.iter().filter(|one| can_say(one) && one.plan.as_ref().is_some_and(|plan| !plan.limits.is_empty())).collect();
+    let all: Vec<_> = plan_accounts(&state.settings.all).into_iter().filter(|one| signed_in(one) && one.plan.as_ref().is_some_and(|plan| !plan.limits.is_empty())).collect();
     if all.is_empty() && state.usage.asking == 0 { return None }
     let mut page = col().key("plans").w_full().max_w(p(860.0)).gap(p(8.0)).child(words("Your plans", 19.0, 700.0, INK).mt(p(34.0)).mb(p(4.0)));
     if all.is_empty() { page = page.child(loading("Asking your agents")) }

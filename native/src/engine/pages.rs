@@ -35,9 +35,16 @@ impl Link {
 
     /// Everything the settings show of the programs.
     pub fn harnesses(&self) {
+        self.load_harnesses(false);
+    }
+    pub fn harnesses_with_limits(&self) {
+        self.load_harnesses(true);
+    }
+    fn load_harnesses(&self, refresh: bool) {
         let engine = self.engine.clone();
-        self.read_disk(move || (engine.harnesses(), engine.shared_provider(), engine.endpoints(), engine.servers()), |state, (all, provider, endpoints, servers), _| {
+        self.read_disk(move || (engine.harnesses(), engine.shared_provider(), engine.endpoints(), engine.servers()), move |state, (all, provider, endpoints, servers), _| {
             state.settings.take(all);
+            if refresh { crate::pages::usage::refresh(state) }
             (state.settings.provider, state.settings.endpoints, state.settings.servers) = (provider, endpoints.as_array().cloned().unwrap_or_default(), servers);
         });
         self.programs();
@@ -79,20 +86,28 @@ impl Link {
             match shown { Ok(shown) => state.settings.swap(shown), Err(why) => state.trouble(why) }
         });
     }
-    /// Asks how much of each plan is used. That is quick and costs nothing.
-    pub fn limits(&self, apps: Vec<String>) {
-        for app in apps {
-            let engine = self.engine.clone();
-            self.try_ask(async move { let _ = engine.look(&app).await; engine.limits(&app).await }, |state, answer, _| {
-                state.usage.asking = state.usage.asking.saturating_sub(1);
-                if let Ok(shown) = answer { state.settings.swap(shown) }
-            });
-        }
+    /// A limits request rechecks the login itself once the program has been seen.
+    pub fn limits(&self, app: String, check_login: bool) {
+        let engine = self.engine.clone();
+        self.try_ask(async move {
+            if check_login { let _ = engine.look(&app).await; }
+            engine.limits(&app).await
+        }, |state, answer, _| {
+            state.usage.asking = state.usage.asking.saturating_sub(1);
+            if let Ok(shown) = answer && let Some(one) = state.settings.all.iter_mut().find(|one| one.id == shown.id) {
+                one.told = shown.told;
+                one.plan = shown.plan;
+            }
+        });
     }
     /// Opens a terminal in which the person installs a program or signs in.
     pub fn program_terminal(&self, app: &str, install: bool) {
         let (engine, app) = (self.engine.clone(), app.to_string());
-        self.ask(async move { engine.open_terminal(&app, install) }, crate::pages::terminal::opened);
+        self.ask(async move { engine.open_terminal(&app, install).map(|term| (term, app)) }, move |state, (term, app), tx| {
+            if !install { state.terminals.sign_ins.insert(term.id.clone(), app); }
+            crate::pages::terminal::opened(state, term, tx);
+            crate::pages::terminal::hear(state);
+        });
     }
     pub fn room_ask<T: Send + 'static, F: Future<Output = harnex_engine::Result<T>> + Send + 'static>(&self, what: impl FnOnce(Arc<harnex_engine::Room>) -> F, then: impl FnOnce(&mut State, T, &mut rune::Tx) + Send + 'static) {
         if let Some(room) = &self.room { self.ask(what(room.clone()), then) }

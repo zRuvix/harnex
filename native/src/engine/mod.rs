@@ -71,8 +71,6 @@ pub fn start(window: Window, options: Options) -> anyhow::Result<Ends> {
                 *kept.lock().unwrap() = Some(started);
                 let link = Link { engine, updates, room: None, inside: runtime, window };
                 link.clone().hear();
-                link.programs();
-                link.harnesses();
                 let projects = link.engine.overview().unwrap_or_default();
                 let first = projects.iter().max_by_key(|each| each.project.when).map(|each| each.project.id.clone());
                 let prefs = Prefs::load(&link.engine);
@@ -88,6 +86,7 @@ pub fn start(window: Window, options: Options) -> anyhow::Result<Ends> {
                     crate::shell::update::watch(state);
                     tx.wake_after(Duration::from_secs(1));
                 });
+                link.harnesses_with_limits();
                 if let Some(id) = opens { link.open(&id) }
             }
         }
