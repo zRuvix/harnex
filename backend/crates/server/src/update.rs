@@ -70,7 +70,7 @@ struct Now {
     trouble: Option<String>,
 }
 
-pub(crate) struct Updates {
+pub struct Updates {
     folder: PathBuf,
     latest: String,
     releases: String,

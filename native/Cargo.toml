@@ -1,9 +1,9 @@
 [package]
-name = "harnex-native"
-version = "0.2.8"
+name = "harnex"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.99"
-description = "Harnex as a native program, without a web page"
+description = "Harnex: agents that work together on your projects, in a window that draws itself"
 license = "MIT"
 publish = false
 
@@ -11,7 +11,7 @@ publish = false
 [workspace]
 
 [[bin]]
-name = "harnex-native"
+name = "harnex"
 path = "src/main.rs"
 
 [dependencies]
@@ -22,10 +22,25 @@ harnex-work = { path = "../backend/crates/work" }
 harnex-server = { path = "../backend/crates/server" }
 # Not released yet and still changing, so it stays at one state of it.
 rune = { git = "https://github.com/anomalyco/rune", rev = "0fd8df2c22868b647138cae634ff9f9911ac6344" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "0fd8df2c22868b647138cae634ff9f9911ac6344" }
+# The screen of a terminal, without a window of its own.
+alacritty_terminal = "0.26"
 anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# The picture beside the clock.
+png = "0.18"
+# Only the part that plays. What is heard is made in `sound.rs`.
+rodio = { version = "0.21", default-features = false, features = ["playback"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+# Pictures of a live page come many times a second, so they are unpacked beside the window.
+zune-jpeg = "0.5"
+tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
 
 [features]
 # Keeps the sample scenes, and what draws them without a window, in a release build to measure it.
@@ -33,6 +48,17 @@ sample = ["rune/tooling"]
 
 [lints.rust]
 unsafe_code = "forbid"
+[lints.clippy]
+# Short steps stand side by side in one line here.
+possible_missing_else = "allow"
+type_complexity = "allow"
+too_many_arguments = "allow"
+
+# For macOS and Linux. Windows has an installer of its own in `installer/`.
+[package.metadata.rune.bundle]
+name = "Harnex"
+id = "app.harnex.desktop"
+copyright = "The people behind Harnex"
 
 [profile.dev.package."*"]
 opt-level = 1

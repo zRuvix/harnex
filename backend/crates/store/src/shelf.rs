@@ -32,6 +32,11 @@ impl Shelf {
         Ok(self.0.join(&hash[..2]).join(&hash[2..]))
     }
 
+    /// Where it lies, or a place where nothing is when there cannot be one of that name.
+    pub fn place(&self, hash: &str) -> PathBuf {
+        self.path(hash).unwrap_or_default()
+    }
+
     pub fn put(&self, bytes: &[u8], name: &str) -> Result<Kept> {
         if bytes.len() > MOST_BYTES {
             return Err(Error::TooLarge);

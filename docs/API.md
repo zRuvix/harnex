@@ -1,6 +1,6 @@
 # The API
 
-All of it is under `/api`, on this computer only. The app sends a cookie that it gets from the address Harnex opens. A program can send `Authorization: Bearer <key>` instead. Bodies and answers are JSON. An error is `{"error": "a sentence for the person"}`. All times are milliseconds since 1970.
+All of it is under `/api`, on this computer only. `harnex` without a window (`cargo run -p harnex-server` in `backend/`) shows the address and the key when it starts. Send it as `Authorization: Bearer <key>`. Bodies and answers are JSON. An error is `{"error": "a sentence for the person"}`. All times are milliseconds since 1970.
 
 ## Harnex
 

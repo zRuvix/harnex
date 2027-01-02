@@ -1,11 +1,10 @@
-//! `harnex`: starts everything and opens the app.
+//! `harnex` without a window: it runs the agents, and other programs use its API.
 
 use harnex_server::{Options, data_folder, start};
 
-const HELP: &str = "Harnex lets AI agents work together on your projects.
+const HELP: &str = "Harnex lets AI agents work together on your projects. This is the part without a window.
 
-  harnex                 Starts it and opens the app in your browser
-  harnex --no-open       Starts it and only shows the address
+  harnex                 Starts it, and shows where its API is and the key for it
   harnex doctor          Shows which agents and which browser are on this computer
 
   --port <number>        Listens on this port. Any free one if left out
@@ -33,22 +32,17 @@ fn main() -> anyhow::Result<()> {
 async fn serve(mut args: impl Iterator<Item = String>) -> anyhow::Result<()> {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_env("HARNEX_LOG").unwrap_or_else(|_| "warn".into())).with_writer(std::io::stderr).init();
     let mut options = Options { data: data_folder(), port: 0, program: std::env::current_exe()?, browser_window: false, ssh: std::env::var_os("HARNEX_SSH").map(Into::into) };
-    let mut open = true;
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| anyhow::anyhow!("{arg} needs a value"));
         match arg.as_str() {
             "--port" => options.port = value()?.parse()?,
             "--data" => options.data = std::path::absolute(value()?)?,
             "--browser-window" => options.browser_window = true,
-            "--no-open" => open = false,
             other => anyhow::bail!("There is no {other}. `harnex help` shows what there is."),
         }
     }
     let running = start(options).await?;
-    println!("Harnex is ready: {}", running.address());
-    if open {
-        show(&running.address());
-    }
+    println!("Harnex is ready: {}\nKey: {}", running.address(), running.key);
     wait_for_end().await;
     println!("Ending the agents");
     running.end().await;
@@ -63,11 +57,6 @@ async fn wait_for_end() {
     }
     #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
-}
-
-fn show(address: &str) {
-    let (program, first): (&str, &[&str]) = if cfg!(windows) { ("rundll32", &["url.dll,FileProtocolHandler"]) } else if cfg!(target_os = "macos") { ("open", &[]) } else { ("xdg-open", &[]) };
-    let _ = std::process::Command::new(program).args(first).arg(address).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
 }
 
 fn doctor() {

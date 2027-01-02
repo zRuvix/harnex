@@ -2,14 +2,15 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod diff;
-mod link;
-mod look;
+mod desktop;
+mod engine;
+mod pages;
 #[cfg(any(test, debug_assertions, feature = "sample"))]
 mod sample;
+mod shell;
+mod sound;
 mod state;
-mod view;
-mod words;
+mod ui;
 
 use harnex_server::{Options, data_folder};
 use rune::{AppSpec, Titlebar};
@@ -38,21 +39,26 @@ fn main() -> anyhow::Result<()> {
         _ => {}
     }
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_env("HARNEX_LOG").unwrap_or_else(|_| "warn".into())).with_writer(std::io::stderr).init();
+    // A picture of a sample needs neither an engine nor a place beside the clock.
+    let drawn = std::env::args().any(|arg| arg == "--snap" || arg == "--tree");
+    // Whoever starts it twice gets the window that is there.
+    if !drawn && !rune::single_instance(desktop::ID) { return Ok(()) }
     let app = AppSpec::<State> {
         min_size: Some((720.0, 480.0)),
         scenes: SCENES,
         fonts: FONTS,
         families: ("Onest Variable, Onest", "Geist Mono Variable, Geist Mono"),
         poll: Some(|state, _, tx| state.tick(tx)),
-        on_key: Some(view::on_key),
-        ..AppSpec::new("Harnex", (1180.0, 780.0), State::default, view::view)
-    }.with_state(State::default()).titlebar(Titlebar::new(view::TOP));
-    // A picture of a sample needs no engine.
-    let ends = if std::env::args().any(|arg| arg == "--snap" || arg == "--tree") { None } else {
-        Some(link::start(app.handle().into(), Options { data: data_folder(), port: 0, program: std::env::current_exe()?, browser_window: false, ssh: std::env::var_os("HARNEX_SSH").map(Into::into) })?)
-    };
+        on_key: Some(shell::on_key),
+        ..AppSpec::new("Harnex", (1440.0, 900.0), State::default, shell::view)
+    }.with_state(State::default()).titlebar(Titlebar::new(shell::TOP));
+    if drawn { app.run(); return Ok(()) }
+    let ends = engine::start(app.handle().into(), Options { data: data_folder(), port: 0, program: std::env::current_exe()?, browser_window: false, ssh: std::env::var_os("HARNEX_SSH").map(Into::into) })?;
+    let (app, desktop) = desktop::dress(app);
     app.run();
-    if let Some(ends) = ends { ends.end() }
+    // Agents are programs of their own. They end with this one.
+    ends.end();
+    desktop.end();
     Ok(())
 }
 

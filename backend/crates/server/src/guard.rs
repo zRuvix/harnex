@@ -11,23 +11,18 @@ use axum::{
 /// A page elsewhere can point its own name at this computer. Its name is then in the request, and not ours.
 pub(crate) async fn host(State(app): State<App>, request: Request, next: Next) -> Response {
     let host = request.headers().get(header::HOST).and_then(|host| host.to_str().ok()).unwrap_or_default();
-    if [format!("127.0.0.1:{}", app.port), format!("localhost:{}", app.port)].iter().any(|own| own == host) || is_dev(&format!("http://{host}")) {
+    if [format!("127.0.0.1:{}", app.port), format!("localhost:{}", app.port)].iter().any(|own| own == host) {
         next.run(request).await
     } else {
         StatusCode::MISDIRECTED_REQUEST.into_response()
     }
 }
 
-/// While the app is being built it comes from Vite, which passes its calls on to here.
-fn is_dev(origin: &str) -> bool {
-    std::env::var("HARNEX_DEV_ORIGIN").is_ok_and(|dev| dev == origin)
-}
-
 pub(crate) async fn person(State(app): State<App>, request: Request, next: Next) -> Response {
     let headers = request.headers();
     let origin = headers.get(header::ORIGIN).and_then(|origin| origin.to_str().ok());
     let asks = request.method() != Method::GET || headers.contains_key(header::UPGRADE);
-    let ours = |origin: &str| origin == format!("http://127.0.0.1:{}", app.port) || origin == format!("http://localhost:{}", app.port) || is_dev(origin);
+    let ours = |origin: &str| origin == format!("http://127.0.0.1:{}", app.port) || origin == format!("http://localhost:{}", app.port);
     if asks && origin.is_some_and(|origin| !ours(origin)) {
         return StatusCode::FORBIDDEN.into_response();
     }
